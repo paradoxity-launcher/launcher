@@ -1,0 +1,10 @@
+{
+  "id": "paradox_crash_test",
+  "title": "Paradox Crash Test",
+  "engine": "Paradox SDK v3",
+  "graphics_api": "None",
+  "entry_lib": "lib/arm64-v8a/libcrash_test_port.so",
+  "entry_symbol": "aurora_main",
+  "recommended_driver": "stock_vulkan",
+  "synopsis": "Crashes on purpose (null pointer in Player_Update) to check crash reports and how a tool reads them."
+}

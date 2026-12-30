@@ -1,0 +1,45 @@
+[package]
+name = "paradox-packer"
+# Its own number: players' copies renew themselves by it (`paradox feed thing packer`).
+version = "1.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Makes a data pack out of a player's own copy of a game, on their PC"
+
+[lib]
+name = "paradox_packer"
+
+[[bin]]
+name = "paradox-packer"
+path = "src/main.rs"
+
+[[bin]]
+name = "ParadoxPacker"
+path = "src/packer.rs"
+
+[dependencies]
+blake3 = "1.5"
+sha1 = "0.10"
+sha2 = "0.10"
+fs4 = "0.13"
+getrandom = "0.2"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+paradox-core = { path = "../paradox-core" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+rayon = "1.10"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.8"
+walkdir = "2.5"
+ureq = { version = "2.10", default-features = false, features = ["native-tls"] }
+native-tls = "0.2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.15", default-features = false }
+
+[dev-dependencies]
+base64 = "0.22"
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+tempfile = "3.13"

@@ -1,0 +1,25 @@
+{
+  "id": "coin_run",
+  "title": "Coin Run",
+  "version": "1.0.0",
+  "engine": "Paradox sample",
+  "graphics_api": "Window",
+  "entry_lib": "lib/arm64-v8a/libdemo_game.so",
+  "entry_symbol": "demo_main",
+  "synopsis": "Run around and pick up coins. A small game that shows what the launcher can do for a port.",
+  "release_year": 2026,
+  "developer": "Paradox",
+  "native_width": 1280,
+  "native_height": 720,
+  "skin": "look",
+  "settings": [
+    { "key": "speed", "label": "Running speed", "group": "Game", "desc": "How fast you move.", "live": true, "default": "normal",
+      "options": [ { "value": "slow", "label": "Slow" }, { "value": "normal", "label": "Normal" }, { "value": "fast", "label": "Fast" } ] }
+  ],
+  "achievements": [
+    { "id": "first_start", "title": "First start", "text": "Start the game once.", "points": 5, "icon": "flag" },
+    { "id": "first_coin", "title": "First coin", "text": "Pick up a coin.", "points": 10, "icon": "coin" },
+    { "id": "ten_coins", "title": "Ten coins", "text": "Pick up ten coins without starting over.", "points": 25, "icon": "crown" },
+    { "id": "patience", "title": "Patience", "text": "Stand still for ten seconds.", "points": 15, "hidden": true, "icon": "clock" }
+  ]
+}

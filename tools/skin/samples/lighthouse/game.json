@@ -1,0 +1,30 @@
+{
+  "order": 1,
+  "name": "Lighthouse",
+  "short": "lighthouse",
+  "version": "1.0",
+  "size": 12582912,
+  "goals": [
+    ["first_light", "First light", "Light the lamp for the first time.", 10],
+    ["keeper", "Keeper", "Climb to the top without a stop.", 20],
+    ["harbour", "Safe harbour", "Bring 12 boats home.", 30, 12],
+    ["storm", "Through the storm", "Keep the light on for a whole storm.", 40],
+    ["all_nights", "Every night", "Finish all nights.", 100]],
+  "hidden": ["storm"],
+  "about": "Keep the light on, night after night. Drawn for this workshop, free to use.",
+  "developer": "Paradox",
+  "year": 2026,
+  "speed": 60,
+  "offer": {"version": "1.1", "size": 3145728, "news": [["1.1", ["The beam reaches further.", "A new night, with fog."]], ["1.0.1", ["Small fixes."]]]},
+  "disc": {"text": "Needs your own copy once.", "size": 52428800, "small": 31457280},
+  "links": [
+    ["How to play", "example.org"]],
+  "mods": [{"name": "Red beam", "version": "1.0", "by": "somebody else", "files": 2, "size": 204800, "shares": "Long nights", "same": 1}, {"name": "Long nights", "version": "0.4", "by": "somebody else", "files": 5, "size": 1048576}],
+  "settings": {"Picture": [{"k": "Resolution", "v": "Auto", "d": "Higher is sharper and costs the most GPU.", "o": [["Auto", "Matches your screen."], "720p", "1080p"], "num": {}, "cost": {"Auto": [2, 0, 2], "720p": [1, 0, 1], "1080p": [3, 0, 3]}}, {"k": "Waves", "v": "High", "d": "How finely the sea is drawn.", "o": ["Low", "High"], "live": true}], "Game": [{"k": "Fog", "v": true, "d": "Some nights the fog comes in.", "live": true}, {"k": "Game speed", "v": "Normal speed", "d": "Normal, or as fast as your phone can.", "o": ["Normal speed", "As fast as it runs"]}]},
+  "played": "2 h 05 m",
+  "players": 4,
+  "playing": "play.webp",
+  "pictures": [
+    ["p1.webp", "First night"]],
+  "first": "first_light"
+}

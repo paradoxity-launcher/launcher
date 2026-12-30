@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
+package com.paradox.launcher
+
+import android.view.KeyEvent
+import com.paradox.launcher.account.AccountButton
+import com.paradox.launcher.account.AccountFlow
+import com.paradox.launcher.account.AccountHost
+import com.paradox.launcher.account.AccountStep
+import com.paradox.launcher.account.AccountStore
+import com.paradox.launcher.account.NameRules
+import com.paradox.launcher.account.ParadoxId
+import com.paradox.launcher.audio.Sfx
+import com.paradox.launcher.audio.UiSounds
+import com.paradox.launcher.ingame.Control
+import com.paradox.launcher.ingame.PlayersController
+import com.paradox.launcher.ingame.Table
+import com.paradox.launcher.input.Layers
+import com.paradox.launcher.keyboard.TextRequest
+import com.paradox.launcher.runner.PadPlayers
+import com.paradox.launcher.sheet.SheetController
+import com.paradox.launcher.social.GameRef
+import com.paradox.launcher.social.MultiplayerController
+import com.paradox.launcher.social.MultiplayerHost
+import com.paradox.launcher.social.NetAddress
+import com.paradox.launcher.social.NetNames
+import com.paradox.launcher.social.NetPlayer
+import com.paradox.launcher.social.NetTrouble
+import com.paradox.launcher.social.NetworkService
+import com.paradox.launcher.social.NoNetwork
+import com.paradox.launcher.social.ParadoxNetwork
+import com.paradox.launcher.update.Behind
+import java.util.Base64
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SocialTest {
+    private object Quiet : UiSounds {
+        override fun play(sfx: Sfx) = Unit
+        override fun playNavigate() = Unit
+        override fun playConfirm() = Unit
+        override fun playBack() = Unit
+        override fun playToggle(on: Boolean) = Unit
+    }
+    private val a = KeyEvent.KEYCODE_BUTTON_A
+    private val b = KeyEvent.KEYCODE_BUTTON_B
+    private val down = KeyEvent.KEYCODE_DPAD_DOWN
+
+    // ---- names -------------------------------------------------------------------------------
+
+    @Test fun namesThatAreFine() {
+        for (n in listOf("Paradox", "mika", "zed_99", "Cassandra", "Nigeria", "as_it_is", "grape", "peacock", "therapist", "Hancock", "Nazir", "Essex", "class_1", "x_x_1"))
+            assertNull(n, NameRules.problem(n))
+    }
+
+    @Test fun namesThatAreNot() {
+        for (n in listOf("", "ab", "a".repeat(17), "a b c", "mail@x.y", "émile", "___", "a-b-c")) assertNotNull(n, NameRules.problem(n))
+        // Written backwards here on purpose: a list of rude words helps nobody who reads this file.
+        for (n in listOf("tihs", "T1hs", "ttiihhss", "kcuf_uoy", "k_c_u_f", "toidi_eht", "ssa_gib", "red1ots_n0r0m")) assertEquals(n, "That name is not allowed.", NameRules.problem(n.reversed()))
+    }
+
+    // ---- the ID file -------------------------------------------------------------------------
+
+    @Test fun theFileBringsTheSameAccountBack() {
+        val id = ParadoxId.create("Paradox")
+        val back = ParadoxId.of(id.toFile())!!
+        assertEquals("Paradox", back.name)
+        assertEquals(id.publicKey, back.publicKey)
+        val msg = "hello".toByteArray()
+        assertTrue(ParadoxId.verify(Base64.getDecoder().decode(id.publicKey), msg, back.sign(msg)))
+        assertFalse(ParadoxId.verify(Base64.getDecoder().decode(ParadoxId.create("other").publicKey), msg, back.sign(msg)))
+        assertEquals("Paradox.paradox-id", id.fileName)
+        assertFalse("the secret must not show up in a log", id.toString().contains(id.toFile().substringAfter("\"key\":\"").take(20)))
+    }
+
+    @Test fun damagedOrOtherFilesAreRefused() {
+        val text = ParadoxId.create("mika").toFile()
+        val other = ParadoxId.create("mika").toFile()
+        for (bad in listOf("", "hello", "{}", text.dropLast(30), text.replace("mika", "luna"), text.replaceFirst(Regex("\"key\":\"[^\"]*\""), Regex("\"key\":\"[^\"]*\"").find(other)!!.value)))
+            assertNull(ParadoxId.of(bad))
+    }
+
+    @Test fun theStoreKeepsAndForgets() {
+        val dir = java.nio.file.Files.createTempDirectory("id").toFile()
+        try {
+            val s = AccountStore(dir)
+            assertNull(s.load())
+            assertTrue(s.save(ParadoxId.create("mika")))
+            assertEquals("mika", AccountStore(dir).load()!!.name)
+            s.remove()
+            assertNull(s.load())
+        } finally { dir.deleteRecursively() }
+    }
+
+    // ---- a new account -----------------------------------------------------------------------
+
+    private inner class Host : AccountHost {
+        var typed: String? = null
+        var saveWorks = true
+        var room = true
+        var file: String? = null
+        var done: ParadoxId? = null
+        val saved = mutableListOf<ParadoxId>()
+        override fun type(request: TextRequest, result: (String?) -> Unit) = result(typed)
+        override fun saveFile(id: ParadoxId, done: (Boolean) -> Unit) { if (saveWorks) saved += id; done(saveWorks) }
+        override fun openFile(done: (String?) -> Unit) = done(file)
+        override fun ready(id: ParadoxId): Boolean { if (room) done = id; return room }
+    }
+
+    @Test fun noAccountWithoutTheSavedFileAndTheTick() {
+        val host = Host(); val f = AccountFlow(host); val chosen = ArrayList<AccountButton>(); f.next = { chosen += it }
+        f.press(AccountButton.CONTINUE); assertEquals("there is no name yet", AccountStep.NAME, f.state.step)
+        host.typed = "mika"; f.press(AccountButton.NAME); assertEquals("the way on is chosen by itself", AccountButton.CONTINUE, chosen.last())
+        f.press(AccountButton.CONTINUE); assertEquals(AccountStep.SAVE, f.state.step)
+        assertEquals("no way around it", listOf(AccountButton.SAVE_FILE), f.state.buttons)
+        f.press(AccountButton.CONTINUE); f.press(AccountButton.TICK); f.press(AccountButton.CONTINUE); assertNull(host.done)
+        host.saveWorks = false; f.press(AccountButton.SAVE_FILE); assertFalse(f.state.saved); assertEquals(AccountFlow.NOT_SAVED, f.state.problem)
+        host.saveWorks = true; f.press(AccountButton.SAVE_FILE); assertEquals("" to AccountButton.TICK, f.state.problem to chosen.last())
+        f.press(AccountButton.CONTINUE); assertNull("not ticked yet", host.done)
+        f.press(AccountButton.TICK); f.press(AccountButton.TICK); f.press(AccountButton.CONTINUE); assertNull("ticked and unticked", host.done)
+        f.press(AccountButton.TICK)
+        host.room = false; f.press(AccountButton.CONTINUE); assertEquals("nothing pretends to have worked", AccountStep.SAVE to AccountFlow.FULL, f.state.step to f.state.problem)
+        host.room = true; f.press(AccountButton.CONTINUE)
+        assertEquals(host.saved.last().publicKey, host.done!!.publicKey); assertEquals(AccountStep.DONE to listOf(AccountButton.DONE, AccountButton.FRIEND), f.state.step to f.state.buttons)
+        assertFalse("there is no way back from here", f.back())
+    }
+
+    @Test fun anotherNameNeedsAnotherFile() {
+        val host = Host(); val f = AccountFlow(host)
+        host.typed = "mika"; f.press(AccountButton.NAME); f.press(AccountButton.CONTINUE); f.press(AccountButton.SAVE_FILE)
+        assertTrue(f.back()); assertEquals(AccountStep.NAME, f.state.step)
+        f.press(AccountButton.CONTINUE); assertTrue("the same name: the file still counts", f.state.saved); f.press(AccountButton.TICK); f.back(); f.press(AccountButton.CONTINUE); assertTrue("and so does the tick", f.state.ticked); f.back()
+        host.typed = "luna"; f.press(AccountButton.NAME); f.press(AccountButton.CONTINUE); assertFalse(f.state.saved || f.state.ticked)
+        assertFalse(AccountFlow(host).back())
+    }
+
+    @Test fun anotherNameForTheSameAccount() {
+        val host = Host(); val mine = ParadoxId.create("mika"); val f = AccountFlow(host, mine)
+        assertEquals("mika" to listOf(AccountButton.NAME, AccountButton.CONTINUE), f.state.name to f.state.buttons)
+        host.typed = "luna"; f.press(AccountButton.NAME); for (b in listOf(AccountButton.CONTINUE, AccountButton.SAVE_FILE, AccountButton.TICK, AccountButton.CONTINUE)) f.press(b)
+        assertEquals("the key stays", "luna" to mine.publicKey, host.done!!.name to host.done!!.publicKey); assertEquals(listOf(AccountButton.DONE), f.state.buttons)
+    }
+
+    @Test fun comingBackWithAFile() {
+        val host = Host(); val f = AccountFlow(host); var found: ParadoxId? = null; f.found = { found = it }
+        f.press(AccountButton.HAVE_FILE); assertEquals("nothing was chosen, so nothing is wrong", "", f.state.problem)
+        host.file = "nonsense"; f.press(AccountButton.HAVE_FILE); assertEquals(AccountFlow.NO_FILE, f.state.problem); assertNull(found)
+        host.file = ParadoxId.create("mika").toFile(); f.press(AccountButton.HAVE_FILE)
+        assertEquals("mika", host.done!!.name); assertEquals("mika", found!!.name)
+    }
+
+    // ---- friends -----------------------------------------------------------------------------
+
+    private var clock = 1000L
+    private val layers = Layers()
+    private val sheets = SheetController(Quiet, layers) { clock }
+    private val said = mutableListOf<String>()
+    private var net: NetworkService = TestNetwork(listOf(GameRef("a", "Game A"), GameRef("b", "Game B"))) { clock }
+    private val host = object : MultiplayerHost {
+        override val name = "Paradox"
+        override var here: GameRef? = GameRef("a", "Game A")
+        override var running: GameRef? = null
+        override var with = ""
+        var started: String? = null
+        var typed: String? = null
+        var asked: TextRequest? = null
+        override fun type(request: TextRequest, result: (String?) -> Unit) { asked = request; result(typed) }
+        override fun say(text: String) { said += text }
+        override fun progress(game: String) = if (game == "a") "12 of 40" else ""
+        override fun start(game: GameRef, with: String) { started = game.id }
+        var late: Behind? = null
+        var updated: Behind? = null
+        override fun behind(game: String) = late
+        override fun updater(what: Behind): () -> Unit = { updated = what }
+    }
+    private val f = MultiplayerController({ net }, null, sheets, Quiet, CoroutineScope(Dispatchers.Unconfined), host)
+
+    private fun pick(id: String) { clock += 500; sheets.tap(sheets.top!!.rows.indexOfFirst { it.id == id }.also { assertTrue(id, it >= 0) }) }
+    private fun has(id: String) = sheets.top!!.rows.any { it.id == id }
+
+    @Test fun joiningAlwaysAsksAndADoublePressStays() {
+        f.person("mika")
+        assertEquals("@mika", sheets.top!!.title)
+        sheets.press(a)                                 // the second half of a double press
+        assertEquals("too early", "@mika", sheets.top!!.title)
+        clock += 500; sheets.press(a)                   // Join game
+        assertEquals("Join @mika?", sheets.top!!.title)
+        assertEquals(0, sheets.state.value.last().focus)
+        sheets.press(a); assertTrue("too early, still open", layers.any)
+        clock += 500; sheets.press(a)                   // Stay here
+        assertFalse(layers.any)
+        assertEquals(emptyList<String>(), said)
+        assertNull(host.started)
+    }
+
+    @Test fun theJoinQuestionNamesTheGameThatCloses() {
+        host.running = GameRef("z", "Zebra"); f.person("mika"); pick("join")
+        assertTrue(sheets.top!!.text.startsWith("Zebra will close"))
+    }
+
+    @Test fun whoSharesTheGameIsNotAskedInAgain() {
+        f.person("mika"); pick("notnow")
+        host.with = "mika"
+        assertEquals("You play together", f.about(net.state.value.person("mika")!!))
+        f.person("mika"); assertFalse(has("join")); assertFalse(has("invite:mika")); assertTrue(has("message"))
+        sheets.closeAll(); host.with = "rook"; f.person("rook"); assertFalse(has("invite:rook"))
+    }
+
+    @Test fun whoIsNotTheNewestUpdatesFirst() {
+        host.late = Behind("a", "Game A")
+        f.person("mika")
+        fun row(id: String) = sheets.top!!.rows.first { it.id == id }
+        assertFalse(row("join").enabled); assertEquals("Update Game A first.", row("join").text)
+        pick("update"); assertEquals("a", host.updated!!.game)
+        f.person("rook")
+        assertFalse(row("invite:rook").enabled); assertEquals("Update Game A first.", row("invite:rook").text); assertTrue(has("update"))
+        sheets.closeAll(); f.person("tarek"); assertFalse("nobody to play with, nothing to update for", has("update"))
+        // Updated: everything works again.
+        sheets.closeAll(); host.late = null; f.person("mika"); assertTrue(row("join").enabled); assertFalse(has("update"))
+        assertNull(host.started)
+    }
+
+    @Test fun anOldVersionNeverConnects() {
+        val asked = mutableListOf<NetAddress>()
+        val scope = CoroutineScope(Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
+        val n = ParadoxNetwork(scope, { null }, {}, { NetNames(emptyList()) }, { _, _ -> }, pipe = { asked += it; error("nobody there") })
+        val to = NetAddress("127.0.0.1", 1, "ab".repeat(32)); val me = NetPlayer(ParadoxId.create("mika"), "", false)
+        n.be(to, me, behind = true)
+        assertEquals(NetTrouble.UPDATE_FIRST, n.state.value.trouble); assertFalse(n.state.value.open)
+        Thread.sleep(150); assertTrue("it did not even try", asked.isEmpty())
+        n.be(null, me, behind = true); assertEquals("without a network there is nothing to update for", NetTrouble.CLOSED, n.state.value.trouble)
+        n.be(to, null, behind = true); assertEquals(NetTrouble.NO_ACCOUNT, n.state.value.trouble)
+        n.be(to, me); for (i in 1..40) if (asked.isEmpty()) Thread.sleep(50)
+        assertEquals("updated: it connects", listOf(to), asked.distinct())
+        n.be(null, null); scope.coroutineContext[kotlinx.coroutines.Job]!!.cancel()
+    }
+
+    @Test fun aFullGroupCanNotBeJoined() {
+        f.person("rook")
+        assertFalse(has("join")); assertTrue(has("invite:rook"))
+        pick("invite:rook"); f.person("rook")
+        assertFalse("only once", sheets.top!!.rows.first { it.id == "invite:rook" }.enabled)
+        sheets.closeAll(); host.here = null; f.person("rook"); assertFalse(has("invite:rook"))
+    }
+
+    @Test fun acceptDeclineBlockAndMessages() {
+        f.person("luna")
+        assertEquals(listOf("accept", "decline", "more"), sheets.top!!.rows.map { it.id })
+        pick("accept")
+        assertTrue(net.state.value.friends.any { it.name == "luna" })
+        f.message("rook")
+        clock += 500; sheets.press(a)
+        assertEquals("Sent to @rook: Want to play?", said.last())
+        f.more("rook"); sheets.press(down); sheets.press(a)
+        assertNotNull("asked again", net.state.value.person("rook"))
+        sheets.press(a)
+        assertNull(net.state.value.person("rook"))
+    }
+
+    @Test fun aWindowAboutSomeoneWhoIsGoneCloses() {
+        f.person("rook")
+        kotlinx.coroutines.runBlocking { net.block("rook") }
+        assertNull(sheets.top); sheets.press(a); assertFalse(layers.any)
+    }
+
+    // ---- an empty seat -----------------------------------------------------------------------
+
+    private inner class Two : Table {
+        val who = PadPlayers { _, _, _ -> }.also { it.players = 2; it.pad(1); it.pad(2) }
+        override val seats = 2
+        override fun controls() = listOf(Control(1, "Own", who.playerOf(1)), Control(2, "Xbox", who.playerOf(2)))
+        override fun taken(player: Int) = who.taken(player)
+        override fun give(control: Control, player: Int) = who.sit(control.id, player)
+        override fun leave(player: Int) = who.leave(player)
+    }
+
+    /** An empty seat can ask a friend on another device, but only where a game can do that. */
+    @Test fun aFriendCanBeAskedToAnEmptySeat() {
+        val seats = PlayersController(Two(), { net.state.value.friends }, sheets, Quiet)
+        MultiplayerController({ net }, seats, sheets, Quiet, CoroutineScope(Dispatchers.Unconfined), host)
+        seats.tap(1); assertTrue(has("friend")); pick("friend"); pick("juno"); assertTrue("juno" in net.state.value.invited)
+        host.here = null; seats.tap(1); assertFalse(has("friend"))
+    }
+
+    @Test fun aFriendsProfile() {
+        f.person("mika"); pick("profile")
+        val rows = sheets.top!!.rows.associateBy { it.id }
+        assertEquals("@mika" to "Playing", sheets.top!!.let { it.title to it.text })
+        assertEquals(listOf("38", "Good listener", "Game A"), listOf("done", "newest", "game").map { rows.getValue(it).value })
+        assertEquals("what stands beside a game is the player's own", "You both have it. You have 12 of 40 there.", rows.getValue("game").text)
+        assertEquals("another game both have", "You both have it.", rows.getValue("both:b").text)
+        assertTrue("it is only to read", rows.values.all { it.info })
+        sheets.closeAll(); f.person("sol"); pick("profile"); assertEquals("Last seen yesterday", sheets.top!!.text); assertEquals("Played last", sheets.top!!.rows.first { it.id == "game" }.label)
+    }
+
+    @Test fun invitingFromTheSeats() {
+        f.inviting(); assertEquals("only who is there", listOf("mika", "rook", "juno"), sheets.top!!.rows.map { it.id })
+        pick("juno"); f.inviting(); sheets.top!!.rows.first { it.id == "juno" }.let { assertEquals("Invited" to false, it.value to it.enabled) }
+        sheets.closeAll(); host.late = Behind("a", "Game A"); f.inviting()
+        assertEquals("the way to the update stands below", "update", sheets.top!!.rows.last().id); assertTrue(sheets.top!!.rows.dropLast(1).none { it.enabled })
+        sheets.closeAll(); host.late = null; net = TestNetwork(emptyList()) { clock }; for (n in listOf("mika", "rook", "juno")) kotlinx.coroutines.runBlocking { net.unfriend(n) }
+        f.inviting(); assertEquals(listOf("none", "add"), sheets.top!!.rows.map { it.id }); assertEquals("None of your friends is online.", sheets.top!!.rows[0].text)
+    }
+
+    @Test fun whoCanNotBeAskedToBeAFriend() {
+        f.addFriend(); val check = host.asked!!.check
+        assertEquals("That is you.", check("PARADOX")); assertEquals("Your friend already.", check("Mika")); assertNull(check("somebody"))
+        assertNotNull("not a name at all", check("a b"))
+    }
+
+    @Test fun withoutANetworkNothingPretends() {
+        net = NoNetwork()
+        assertFalse(net.state.value.open)
+        f.person("mika"); assertNull(sheets.top)
+    }
+}

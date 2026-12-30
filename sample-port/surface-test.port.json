@@ -1,0 +1,10 @@
+{
+  "id": "aurora_surface_test",
+  "title": "Aurora Surface and Gamepad Test",
+  "engine": "AuroraPort SDK v2",
+  "graphics_api": "Android Native Window",
+  "entry_lib": "lib/arm64-v8a/libsurface_test_port.so",
+  "entry_symbol": "aurora_main",
+  "recommended_driver": "stock_vulkan",
+  "synopsis": "Fills the native surface with green and logs controller button presses."
+}

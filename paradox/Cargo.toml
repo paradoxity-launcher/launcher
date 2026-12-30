@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "paradox-core",
+    "paradox-cli",
+    "paradox-packer",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+authors = ["Paradoxity"]
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

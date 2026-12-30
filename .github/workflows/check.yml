@@ -1,0 +1,70 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packs:
+    name: Packs and tools
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            paradox/target
+          key: packs-${{ runner.os }}-${{ hashFiles('paradox/Cargo.lock') }}
+      - run: cargo test --workspace --locked
+        working-directory: paradox
+
+  app:
+    name: The app
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      NDK: 30.0.16248370
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk.exe
+          key: app-${{ runner.os }}-${{ hashFiles('paradox/Cargo.lock', 'android-app/**/*.kts', 'android-app/gradle/wrapper/*.properties') }}
+      - name: Get the NDK
+        run: |
+          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platforms;android-34" "ndk;$env:NDK"
+          "ANDROID_NDK_HOME=$env:ANDROID_HOME\ndk\$env:NDK" >> $env:GITHUB_ENV
+      - name: Build the native part
+        run: |
+          rustup target add aarch64-linux-android
+          if (-not (Get-Command cargo-ndk -ErrorAction SilentlyContinue)) { cargo install cargo-ndk --version 4.1.2 --locked }
+          .\tools\build_host.ps1
+      - name: Test
+        run: .\gradlew testDebugUnitTest
+        working-directory: android-app
+      - name: Build
+        run: .\gradlew assembleDebug
+        working-directory: android-app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: launcher-debug
+          path: android-app/app/build/outputs/apk/debug/*.apk
+          retention-days: 7

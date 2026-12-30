@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "word": "challenges",
+  "colours": {"ink": "#fff0d6", "dim": "#c2cfdd", "mark": "#ffce8a", "floor": "#070c14", "next": "#ffce8a"},
+  "letters": {"text": "letters.woff", "size": 21, "big": 26},
+  "home": {"back": "back.webp", "logo": "logo.webp", "music": "music.mp3"},
+  "button": {
+    "plain": {"file": "plate.webp", "cut": 26, "edge": 26, "out": 1},
+    "on": {"file": "plate_on.webp", "cut": 26, "edge": 26, "ink": "#ffffff", "out": 1}},
+  "row": {
+    "plain": {"fill": "#0a1422d9", "under": "#6082a866"},
+    "on": {"file": "plate_on.webp", "cut": 26, "edge": 26, "ink": "#ffffff"}},
+  "tab": {
+    "on": {"under": "#ffce8a"}},
+  "panel": {"file": "plate.webp", "cut": 26, "edge": 26},
+  "cell": {
+    "on": {"outline": "#ffce8a"}},
+  "photo": {"line": "#6082a8"},
+  "slider": {
+    "track": {"fill": "#6082a866", "high": 4},
+    "fill": {"fill": "#ffce8a"},
+    "knob": {"fill": "#fff0d6", "size": [6, 22]}},
+  "popup": {"file": "plate.webp", "cut": 26, "edge": 26, "note": "#ffce8a", "pad": [18, 30]},
+  "loading": {
+    "shade": "#05080ed9",
+    "turn": {"file": "lens.webp", "size": 260, "steps": 24, "seconds": 3.2}},
+  "goals": {"file": "goals.webp", "columns": 5, "rows": 3, "states": 3},
+  "signs": {"file": "signs.webp", "high": 96, "at": {
+    "x_BOTTOM": [0, 0, 96], "x_RIGHT": [98, 0, 96], "x_LEFT": [196, 0, 96], "x_TOP": [294, 0, 96], "x_L1": [392, 0, 108], "x_R1": [502, 0, 108],
+    "x_L2": [612, 0, 108], "x_R2": [722, 0, 108], "x_SELECT": [832, 0, 80], "x_START": [914, 0, 80], "x_L3": [0, 98, 80], "x_R3": [82, 98, 80],
+    "p_BOTTOM": [164, 98, 96], "p_RIGHT": [262, 98, 96], "p_LEFT": [360, 98, 96], "p_TOP": [458, 98, 96], "p_L1": [556, 98, 108], "p_R1": [666, 98, 108],
+    "p_L2": [776, 98, 108], "p_R2": [886, 98, 108], "p_SELECT": [0, 196, 80], "p_START": [82, 196, 80], "p_L3": [164, 196, 80], "p_R3": [246, 196, 80],
+    "n_BOTTOM": [328, 196, 96], "n_RIGHT": [426, 196, 96], "n_LEFT": [524, 196, 96], "n_TOP": [622, 196, 96], "n_L1": [720, 196, 96], "n_R1": [818, 196, 96],
+    "n_L2": [916, 196, 108], "n_R2": [0, 294, 108], "n_SELECT": [110, 294, 80], "n_START": [192, 294, 80], "n_L3": [274, 294, 80], "n_R3": [356, 294, 80],
+    "SIDE": [438, 294, 80], "UPDOWN": [520, 294, 80], "k_Enter": [602, 294, 171], "k_Back": [775, 294, 146], "k_G": [923, 294, 72], "k_E": [0, 392, 72],
+    "k_Q": [74, 392, 72], "k_X": [148, 392, 72], "k_SIDE": [222, 392, 120], "cloud_NOTHING": [0, 490, 141], "cloud_HERE": [143, 490, 141], "cloud_SAVED": [286, 490, 141],
+    "cloud_MOVING": [429, 490, 141], "cloud_WAITS": [572, 490, 141], "cloud_ASKS": [715, 490, 141]}},
+  "sounds": {"move": "move.wav", "ok": "ok.wav", "back": "back.wav", "tab": "tab.wav", "no": "no.wav", "start": "start.mp3", "popup": "popup.mp3"}
+}

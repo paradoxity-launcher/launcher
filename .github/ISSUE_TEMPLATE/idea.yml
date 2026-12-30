@@ -1,0 +1,16 @@
+name: An idea
+description: Something the launcher could do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: when
+    attributes:
+      label: When would it help?
+      description: Tell us about the moment, not about the button. "I pass the handheld to my sister and she overwrites my save" says more than "add profiles".
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How could it look?
+      description: Pictures and examples from other systems are welcome.

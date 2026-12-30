@@ -1,0 +1,10 @@
+{
+  "id": "posix_io_test",
+  "title": "Plain libc File Access Test",
+  "engine": "Unmodified C++ (libc, stdio, iostreams)",
+  "graphics_api": "None",
+  "entry_lib": "lib/arm64-v8a/libposix_io_test_port.so",
+  "entry_symbol": "aurora_main",
+  "recommended_driver": "stock_vulkan",
+  "synopsis": "Reads its data from the archive with ordinary file calls, checks every byte, and writes a save."
+}

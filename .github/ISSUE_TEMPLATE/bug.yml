@@ -1,0 +1,38 @@
+name: Something is wrong
+description: The launcher or a game doesn't do what it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Leave out names, addresses and your ID file.
+        In the launcher, **Settings › Advanced › Report on GitHub** fills in most of this for you.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what came instead?
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: In which game?
+      description: With its version. Leave it empty when it is about the launcher.
+  - type: input
+    id: device
+    attributes:
+      label: Your device
+      placeholder: Maker, model, Android version
+  - type: textarea
+    id: crash
+    attributes:
+      label: Crash report
+      description: When the launcher showed one.
+      render: text
+  - type: textarea
+    id: report
+    attributes:
+      label: Log
+      description: Settings › Advanced › Log. Read through it before you post it.
+      render: text

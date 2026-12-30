@@ -1,0 +1,3 @@
+# Precompile all launcher code at install (merged with the Compose libraries own profiles).
+HSPLcom/paradox/launcher/**->**(**)**
+Lcom/paradox/launcher/**;

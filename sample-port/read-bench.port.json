@@ -1,0 +1,10 @@
+{
+  "id": "aurora_read_bench",
+  "title": "Archive Read Benchmark",
+  "engine": "Unmodified C++ (libc, stdio)",
+  "graphics_api": "None",
+  "entry_lib": "lib/arm64-v8a/libread_bench_port.so",
+  "entry_symbol": "aurora_main",
+  "recommended_driver": "stock_vulkan",
+  "synopsis": "Reads every packed game file through /game with ordinary file calls and compares speed and bytes with an unpacked copy."
+}

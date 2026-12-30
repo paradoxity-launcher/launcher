@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by brand/icons.py from docs/design/overhaul/logo. Change it there. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="320dp" android:height="180dp" android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#0B0C0E" android:pathData="M0,0h320v180h-320z"/>
+    <group android:translateX="48" android:translateY="60.12" android:scaleX="0.5977" android:scaleY="0.5977">
+        <path android:fillColor="#FFFFFF" android:pathData="M11.63 15L11.63 85L60.12 57L48 50L23.75 64L23.75 8Z"/>
+        <path android:fillColor="#7D828C" android:pathData="M23.75 92L84.37 57L35.88 29L35.88 43L60.12 57L11.63 85Z"/>
+        <path android:fillColor="#CFD2D8" android:pathData="M84.37 43L23.75 8L23.75 64L35.88 57L35.88 29L84.37 57Z"/>
+        <group android:translateX="122" android:translateY="33" android:scaleX="34" android:scaleY="34"><path android:strokeColor="#FFFFFF" android:strokeWidth="0.13" android:strokeMiterLimit="8" android:pathData="M0 1V0H.46L.66 .115V.455L.46 .57H0"/></group>
+        <group android:translateX="156" android:translateY="33" android:scaleX="34" android:scaleY="34"><path android:strokeColor="#FFFFFF" android:strokeWidth="0.13" android:strokeMiterLimit="8" android:pathData="M0 1L.38 0L.76 1M.14 .66H.62"/></group>
+        <group android:translateX="193.4" android:translateY="33" android:scaleX="34" android:scaleY="34"><path android:strokeColor="#FFFFFF" android:strokeWidth="0.13" android:strokeMiterLimit="8" android:pathData="M0 1V0H.46L.66 .115V.455L.46 .57H0M.38 .57L.68 1"/></group>
+        <group android:translateX="228.08" android:translateY="33" android:scaleX="34" android:scaleY="34"><path android:strokeColor="#FFFFFF" android:strokeWidth="0.13" android:strokeMiterLimit="8" android:pathData="M0 1L.38 0L.76 1M.14 .66H.62"/></group>
+        <group android:translateX="265.48" android:translateY="33" android:scaleX="34" android:scaleY="34"><path android:strokeColor="#FFFFFF" android:strokeWidth="0.13" android:strokeMiterLimit="8" android:pathData="M0 0H.42L.72 .173V.827L.42 1H0Z"/></group>
+        <group android:translateX="301.52" android:translateY="33" android:scaleX="34" android:scaleY="34"><path android:strokeColor="#FFFFFF" android:strokeWidth="0.13" android:strokeMiterLimit="8" android:pathData="M.3 0H.54L.84 .173V.827L.54 1H.3L0 .827V.173Z"/></group>
+        <group android:translateX="341.64" android:translateY="33" android:scaleX="34" android:scaleY="34"><path android:strokeColor="#FFFFFF" android:strokeWidth="0.13" android:strokeMiterLimit="8" android:pathData="M0 0L.74 1M.74 0L0 1"/></group>
+    </group>
+</vector>

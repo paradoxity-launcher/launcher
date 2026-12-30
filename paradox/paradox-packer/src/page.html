@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paradox Packer</title>
+<style>
+/* The launcher's house look: brand/tokens.json, the kit's docs/SKINS.md */
+@font-face { font-family: Archivo; font-weight: 400; src: url(regular.ttf); }
+@font-face { font-family: Archivo; font-weight: 600; src: url(semibold.ttf); }
+:root { --ink: #f3f4f6; --dim: #b3b7c0; --floor: #060709; --panel: #131417; --line: #ffffff24; --row: #1d1f25; --track: #80848e66; }
+* { box-sizing: border-box; margin: 0; }
+html { background: var(--floor); color: var(--ink); font: 400 18px/1.45 Archivo, system-ui, sans-serif; }
+body { min-height: 100vh; display: grid; place-items: center; padding: 32px 20px; position: relative; overflow-x: hidden; }
+body > svg { position: fixed; right: -8vw; bottom: -22vh; width: 78vh; opacity: .05; z-index: -1; }
+main { width: min(720px, 100%); }
+header { display: flex; align-items: center; gap: 14px; margin-bottom: 28px; font-weight: 600; font-size: 20px; }
+header svg { width: 40px; }
+section { background: var(--panel); border: 1px solid var(--line); padding: 36px 40px 40px; }
+h1 { font-size: 32px; line-height: 1.2; font-weight: 600; margin-bottom: 12px; text-wrap: balance; }
+p { color: var(--dim); max-width: 60ch; }
+p + p, .facts { margin-top: 12px; }
+.path { overflow-wrap: anywhere; }
+b { color: var(--ink); font-weight: 600; }
+.do { display: grid; gap: 8px; margin-top: 28px; max-width: 440px; }
+button { font: 600 19px/1.2 Archivo, sans-serif; color: var(--ink); background: var(--row); border: 1px solid var(--line); padding: 16px 18px; text-align: left; cursor: pointer; display: flex; justify-content: space-between; gap: 16px; }
+button span { color: var(--dim); font-weight: 400; }
+button:hover, button:focus-visible, button.first { background: #fff; color: #0c0d0f; border-color: #fff; outline: none; }
+button:hover span, button:focus-visible span, button.first span { color: #44474f; }
+.do:hover button.first:not(:hover), .do:focus-within button.first:not(:focus-visible):not(:hover) { background: var(--row); color: var(--ink); border-color: var(--line); }
+.do:hover button.first:not(:hover) span, .do:focus-within button.first:not(:focus-visible):not(:hover) span { color: var(--dim); }
+button:focus-visible { box-shadow: 0 0 0 3px #ffffff55; }
+.bar { height: 6px; background: var(--track); margin-top: 28px; }
+.bar i { display: block; height: 100%; background: #fff; width: 0; transition: width .4s; }
+.far { margin-top: 10px; color: var(--dim); font-variant-numeric: tabular-nums; }
+ul { margin: 20px 0 0; padding: 14px 18px; background: #0c0d0f; border: 1px solid var(--line); list-style: none; font-size: 15px; color: var(--dim); max-height: 220px; overflow: auto; overflow-wrap: anywhere; }
+form { display: flex; gap: 8px; margin-top: 20px; }
+input { flex: 1; min-width: 0; font: 400 17px Archivo, sans-serif; color: var(--ink); background: #0c0d0f; border: 1px solid var(--line); padding: 12px 14px; }
+input:focus { outline: 2px solid #fff; }
+form button { padding: 12px 16px; font-size: 17px; }
+.phone { display: flex; gap: 28px; align-items: center; margin-top: 28px; flex-wrap: wrap; }
+.phone img { width: 208px; height: 208px; background: #fff; }
+.phone div { flex: 1 1 240px; }
+footer { margin-top: 20px; color: var(--dim); font-size: 15px; }
+@media (max-width: 560px) { section { padding: 28px 22px; } h1 { font-size: 27px; } }
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
+</style>
+</head>
+<body>
+<svg viewBox="33 29 45 50" aria-hidden="true"><use href="#mark"/></svg>
+<main>
+<header>
+<svg viewBox="33 29 45 50" aria-hidden="true"><g id="mark"><path fill="#fff" d="M35.58 34.83V73.17L62.14 57.83 55.5 54 42.22 61.67V31Z"/><path fill="#7d828c" d="M42.22 77 75.42 57.83 48.86 42.5V50.17L62.14 57.83 35.58 73.17Z"/><path fill="#cfd2d8" d="M75.42 50.17 42.22 31V61.67L48.86 57.83V42.5L75.42 57.83Z"/></g></svg>
+Paradox Packer
+</header>
+<section id="at" aria-live="polite"></section>
+<footer>Your folders are only read. Nothing leaves this PC, except the file you send to your own phone. <a href="licences" target="_blank">Open source</a></footer>
+</main>
+<script>
+const at = document.getElementById('at'), size = n => n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1) + ' GB' : Math.ceil(n / 2 ** 20) + ' MB';
+const make = (tag, text, more = {}) => Object.assign(document.createElement(tag), { textContent: text }, more);
+const many = (n, one, more) => n.toLocaleString('en') + ' ' + (n === 1 ? one : more);
+let now = '', sending = false, gone = 0, version = '';
+
+async function tell(what, more) {
+  const r = await fetch('do', { method: 'POST', body: JSON.stringify({ do: what, ...more }) }).then(r => r.json()).catch(() => ({}));
+  if (r.why) at.append(make('p', r.why));
+  look();
+}
+const rows = list => { const d = make('div', '', { className: 'do' }); list.forEach(([label, what, note], i) => { const b = make('button', label, { onclick: () => tell(what), className: i ? '' : 'first' }); if (note) b.append(make('span', note)); d.append(b); }); return d; };
+const bar = () => { const d = make('div', '', { className: 'bar' }); d.append(make('i', '')); return [d, make('div', '', { className: 'far' })]; };
+const folder = () => { const f = make('form', ''); const i = make('input', '', { placeholder: 'Or paste the folder here', ariaLabel: 'Folder of the modpack' }); f.append(i, make('button', 'Look there')); f.onsubmit = e => { e.preventDefault(); if (i.value.trim()) tell('folder', { path: i.value }); }; return f; };
+const path = p => make('p', p, { className: 'path' });
+
+const steps = {
+  renewing: s => [make('h1', 'One moment'), make('p', 'Paradox Packer gets its newest version.'), ...bar()],
+  looking: s => [make('h1', `Looking for your ${s.title}`), make('p', 'Every file is compared with what the game needs. That takes less than a minute.'), ...bar()],
+  where: s => [make('h1', s.wrong ? `That folder isn't ${s.title}` : `Where is your ${s.title}?`),
+    make('p', `Install ${s.title} with the CurseForge app and start it once, so that everything is there. Then look again.`),
+    rows([['Look again', 'search'], ['Choose the folder', 'choose']]), folder()],
+  part: s => { const l = make('ul', ''); s.names.forEach(n => l.append(make('li', n))); return [make('h1', 'Your copy isn\u2019t complete'),
+    make('p', [s.missing && many(s.missing, 'file is missing', 'files are missing'), s.other && many(s.other, 'file is not the one', 'files are not the ones') + ` of ${s.title}`].filter(Boolean).join(' and ') + '.'),
+    make('p', 'In the CurseForge app, repair the modpack or install this version again. Start it once, then look again.'), path(s.at), l,
+    rows([['Look again', 'search'], ['Choose another folder', 'choose']])]; },
+  found: s => [make('h1', `Your ${s.title} is complete`), make('p', `${many(s.files, 'file', 'files')} fit, and ${many(s.own, 'setting', 'settings')} of yours come along. Worlds stay on this PC.`), path(s.at),
+    ...(s.room < s.size * 1.1 ? [make('p', `This needs ${size(s.size * 1.1 - s.room)} more free space in your Downloads folder.`), rows([['Look again', 'search']])] : [rows([['Make the file for my phone', 'pack', size(s.size * .88)], ['Choose another folder', 'choose']])])],
+  packing: s => [make('h1', 'Making the file'), make('p', 'About a minute. You can do something else meanwhile.'), ...bar(), rows([['Stop', 'stop']])],
+  ready: s => {
+    const file = s.file.split(/[\\/]/).pop(), head = [make('h1', 'Your file is ready'), make('p', `${file}, ${size(s.size)}`)];
+    if (!s.phone) return [...head, rows([['Send it to my phone', 'send', 'Wi-Fi'], ['Show it in its folder', 'show', 'Cable']]), make('p', 'By cable: copy it into the folder ParadoxGames on your phone. The launcher finds it by itself.', { className: 'facts' })];
+    const box = make('div', '', { className: 'phone' }), words = make('div', '');
+    words.append(make('p', 'Point your phone\u2019s camera at this. Phone and PC have to be in the same Wi-Fi.'), make('p', 'When it is there, open the file with Paradox.'), make('p', s.phone, { className: 'path' }));
+    box.append(make('img', '', { src: 'code.svg', alt: 'The address of the file as a picture' }), words);
+    return [...head, box, ...bar(), rows([['Show it in its folder', 'show', 'Cable']])];
+  },
+  trouble: s => [make('h1', 'That didn\u2019t work'), make('p', s.why), rows([['Try again', 'search']])],
+};
+
+async function look() {
+  let s;
+  try { s = await fetch('state').then(r => r.json()); gone = 0; }
+  catch { if (++gone === 9) { now = ''; at.replaceChildren(make('h1', 'Paradox Packer is closed'), make('p', 'Start it again to go on.')); } return; }
+  // The program renewed itself behind this page.
+  if (version && s.version !== version) return location.reload();
+  version = s.version;
+  const which = JSON.stringify([s.step, s.at, s.phone, s.wrong, s.why, s.names]);
+  if (which !== now) { now = which; at.replaceChildren(...steps[s.step](s)); at.querySelector('button')?.focus({ preventScroll: true }); }
+  const part = s.step === 'ready' ? s.sent / s.size : s.part, fill = at.querySelector('.bar i'), far = at.querySelector('.far');
+  if (fill) { fill.style.width = (part || 0) * 100 + '%'; far.textContent = s.step === 'ready' ? (s.sent ? part >= 1 ? 'Your phone has it.' : `${Math.floor(part * 100)} % is on your phone` : 'Waiting for your phone') : part ? Math.floor(part * 100) + ' %' : ''; }
+}
+look(); setInterval(look, 700);
+</script>
+</body>
+</html>

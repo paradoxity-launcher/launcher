@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
+package com.paradox.launcher.social
+
+import com.paradox.launcher.account.Mark
+import com.paradox.launcher.account.PictureColor
+import kotlinx.coroutines.flow.StateFlow
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** A game as people see it. The server only ever gets a code; the phone knows the name. */
+data class GameRef(val id: String, val title: String)
+
+enum class Being { OFFLINE, ONLINE, PLAYING }
+
+/** Another player. [face] is the colour they chose ([PictureColor]), or blank. */
+data class Person(
+    val name: String,
+    val face: String,
+    val being: Being = Being.OFFLINE,
+    /** What they play, or played last. */
+    val game: GameRef? = null,
+    val minutes: Int = 0,
+    /** Who is in their group, themselves included, and how many fit in. */
+    val party: List<Person> = emptyList(),
+    val places: Int = 0,
+    /** Places that friends on other devices have. */
+    val taken: Int = 0,
+    /** The exact version of the game they play, as a code. */
+    val build: String = "",
+    val seen: String = "",
+    val achievements: Int = 0,
+    val newest: String = "",
+    /** Games both have. */
+    val shared: List<GameRef> = emptyList()
+) {
+    val mark: Mark get() = Mark(name, PictureColor.of(face, name))
+    val free: Int get() = (places - party.size - taken).coerceAtLeast(0)
+    val doing: String get() = when (being) {
+        Being.PLAYING -> listOfNotNull(game?.title, if (minutes > 0) "$minutes\u00a0min" else null).joinToString(", ")
+        Being.ONLINE -> "Online"
+        Being.OFFLINE -> if (seen.isBlank()) "Offline" else "Last seen $seen"
+    }
+}
+
+data class Invite(val from: String, val game: GameRef, val atMs: Long)
+
+/** Why there is nobody to see. */
+enum class NetTrouble(val title: String, val text: String) {
+    CLOSED("Not open yet", "Friends and invites come with it. Playing together on one device already works."),
+    NO_ACCOUNT("Make your account first", "All it needs is a name. No mail address, no phone number."),
+    CONNECTING("Connecting", "One moment."),
+    UPDATE_FIRST("Update first", "There is a newer version, and playing with others needs it. Your games work without it."),
+    NO_CONNECTION("No connection", "Paradox keeps trying. Your games work without it."),
+    NAME_TAKEN("Someone else has your name", "Choose another one under You, My ID file."),
+    NAME_REFUSED("That name is not allowed", "Choose another one under You, My ID file."),
+    NAME_KEPT("That name is kept back", "Choose another one under You, My ID file."),
+    BANNED("This account is banned", "Your games work as before.")
+}
+
+/** Everything the Multiplayer page shows. */
+data class Social(
+    /** False: there is no network to talk to. Everything else is empty then. */
+    val open: Boolean = false,
+    val friends: List<Person> = emptyList(),
+    /** They want to be friends. */
+    val requests: List<Person> = emptyList(),
+    val invites: List<Invite> = emptyList(),
+    /** Who was invited by the player, lately. */
+    val invited: Set<String> = emptySet(),
+    val blocked: List<String> = emptyList(),
+    /** Only while not [open]. */
+    val trouble: NetTrouble = NetTrouble.CLOSED,
+    /** With [NetTrouble.NAME_KEPT]: shows whoever keeps the names which key asked. With [NetTrouble.BANNED]: until when, and why. */
+    val code: String = ""
+) {
+    /** What the trouble means for this player. */
+    val why: String get() = when {
+        trouble == NetTrouble.BANNED -> banned(code)
+        code.isEmpty() -> trouble.text
+        else -> "${trouble.text} Your code: $code."
+    }
+
+    /** The red number on Multiplayer. */
+    val waiting: Int get() = requests.size + invites.size
+    val online: Int get() = friends.count { it.being != Being.OFFLINE }
+    fun person(name: String): Person? = (friends + requests).firstOrNull { it.name.equals(name, ignoreCase = true) }
+    fun inviteOf(name: String): Invite? = invites.firstOrNull { it.from.equals(name, ignoreCase = true) }
+}
+
+/** Travels as a number and shows in the reader's language. Never change the order. */
+enum class ReadyMessage(val text: String) { PLAY("Want to play?"), JOIN("Join me"), MINUTE("One minute"), GOOD_GAME("Good game"), THANKS("Thanks"), NOT_NOW("Not now") }
+
+enum class ReportReason(val text: String) { PHOTO("Photo"), NAME("Name"), BEHAVIOUR("Behaviour") }
+
+/**
+ * The way to other players. The screens know only this, so the server can be put in
+ * without touching them. Each call answers with one short sentence for the player.
+ */
+interface NetworkService {
+    val state: StateFlow<Social>
+    suspend fun add(name: String): String
+    suspend fun accept(name: String): String
+    suspend fun decline(name: String): String
+    suspend fun invite(name: String, game: GameRef): String
+    suspend fun notNow(name: String): String
+    suspend fun message(name: String, what: ReadyMessage): String
+    suspend fun report(name: String, why: ReportReason): String
+    suspend fun block(name: String): String
+    suspend fun unblock(name: String): String
+    suspend fun unfriend(name: String): String
+    /** Deletes the account on the network, with everything about it. */
+    suspend fun forget(): Boolean
+    /** Null: go on and start the game. Otherwise why not. */
+    suspend fun join(name: String): String?
+}
+
+/** "499700 2": the hour it ends, counted from 1970 (0: never), and the reason. A server from before that says neither. */
+private fun banned(code: String): String {
+    val said = code.split(' ').mapNotNull(String::toIntOrNull)
+    val end = when (val hour = said.getOrNull(0)) {
+        null -> null
+        0 -> "For good"
+        else -> "Until " + Instant.ofEpochSecond(hour * 3600L).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMMM, HH:mm", Locale.ENGLISH))
+    }
+    val why = when (said.getOrNull(1)) { 0 -> "because of the photo"; 1 -> "because of the name"; 2 -> "because of how others were treated"; 3 -> "because the network was misused"; else -> null }
+    return listOfNotNull(end?.let { listOfNotNull(it, why).joinToString(", ") + "." }, NetTrouble.BANNED.text).joinToString(" ")
+}

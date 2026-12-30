@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A question
+    url: https://github.com/paradoxity-launcher/launcher/discussions
+    about: How do I …? Ask here, others may have the same question.
+  - name: A game has a problem
+    url: https://github.com/paradoxity-games
+    about: Every game has a project of its own. Please report it there.
+  - name: I made a port
+    url: https://github.com/paradoxity-launcher/kit/issues/new?template=port.yml
+    about: Anyone can bring one. This is the form for it, and it says how it goes on.
+  - name: Something that touches security or privacy
+    url: https://github.com/paradoxity-launcher/launcher/security/advisories/new
+    about: Please don't post it in public. This form only reaches us.

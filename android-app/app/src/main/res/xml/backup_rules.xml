@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android itself may copy to the player's Google account, up to Android 11. Newer ones read data_extraction_rules.xml.
+     What the launcher calls "stays on this device" is left out: the player's photo (me), the pictures they chose for
+     games (own_art) and the looks of the games (skins), which can hold official pictures. Downloads, drivers and logs are left out because Android copies nothing at all when an app has more
+     than 25 MB. Settings, profiles and saves are copied as before. The account's file is in noBackupFilesDir, which Android
+     never copies. BackupRulesTest checks this. -->
+<full-backup-content>
+    <exclude domain="file" path="me" />
+    <exclude domain="file" path="own_art" />
+    <exclude domain="file" path="skins" />
+    <exclude domain="file" path="updates" />
+    <exclude domain="file" path="gpu_drivers" />
+    <exclude domain="file" path="debug" />
+</full-backup-content>

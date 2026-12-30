@@ -1,0 +1,31 @@
+# What is built
+paradox/target/
+native-host/build*/
+sample-port/build/
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/app/src/main/jniLibs/
+.cxx/
+
+# What belongs to your PC
+android-app/local.properties
+.idea/
+*.iml
+__pycache__/
+
+# Looks and sounds that may not be handed on (docs/BUILDING.md)
+android-app/app/src/looksPrivate/
+android-app/app/src/soundsPrivate/
+
+# Keys never belong here
+*.pem
+*.key
+*.keystore
+*.jks
+*.p12
+*.lineage
+private-words.txt
+
+*.paradox
+!android-app/app/src/test/resources/feed-fixture/**/*.paradox

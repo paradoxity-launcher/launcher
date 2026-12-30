@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by brand/icons.py from docs/design/overhaul/logo. Change it there. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M36.35 35.28L36.35 71.84L60.61 57.83L55.5 54.89L41.45 62.99L41.45 32.33Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M42.22 76.11L73.89 57.83L49.63 43.83L49.63 49.72L63.67 57.83L37.11 73.17Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M74.65 50.61L42.99 32.33L42.99 60.34L48.09 57.39L48.09 41.17L74.65 56.51Z"/>
+</vector>
