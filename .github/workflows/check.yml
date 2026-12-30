@@ -63,8 +63,3 @@ jobs:
       - name: Build
         run: .\gradlew assembleDebug
         working-directory: android-app
-      - uses: actions/upload-artifact@v7
-        with:
-          name: launcher-debug
-          path: android-app/app/build/outputs/apk/debug/*.apk
-          retention-days: 7
