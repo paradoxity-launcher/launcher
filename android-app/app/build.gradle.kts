@@ -112,8 +112,8 @@ android {
     val testing = gradle.startParameter.taskNames.any { "UnitTest" in it }
     if (!testing && findProperty("paradox.looks") != "false" && looks.resolve("looks/index.json").isFile) sourceSets["main"].assets.srcDir(looks)
 
-    // Tests in the package `look` draw the real screens on this computer, without a phone, and check them
-    //. They want more memory, and the first time a download of about 200 MB.
+    // Tests in the package `look` draw the real screens on this computer, without a phone, and check them.
+    // They want more memory, and the first time a download of about 200 MB.
     // So they only run with -Pparadox.look=true.
     val look = findProperty("paradox.look") == "true"
     testOptions {

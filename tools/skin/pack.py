@@ -3,7 +3,7 @@
 # Makes one file of a game's look. It lies beside the game or in its mods folder, and the launcher wears it.
 #   python tools/skin/pack.py FOLDER GAME OUT.look.paradox [--key publisher.key]       GAME is the id from the game's port.json
 # Without --key only developer builds take it. Sign it later: paradox feed sign FILE --key KEY.
-# A look with official pictures is for your own devices. Publishing it is a decision of its own (the kit's docs/SKINS.md).
+# A look with official pictures is for your own devices. Publishing it is a decision of its own (docs/SKINS.md of the kit).
 import argparse, os, shutil, subprocess, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.stdout.reconfigure(encoding='utf8')

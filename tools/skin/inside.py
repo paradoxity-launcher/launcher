@@ -4,7 +4,7 @@
 #   python tools/skin/inside.py FOLDER "Title of the game" GAME [GAME ...]     GAME: ids or groups from port.json. The first one names it
 #   python tools/skin/inside.py --out GAME                                     takes it out again
 # They go to android-app/app/src/looksPrivate, which Git leaves out: they have official pictures, letters, sounds and music in them.
-# An app with them is for your own devices. Publishing one is a decision of its own (the kit's docs/SKINS.md). Without them: build_apk.ps1 -WithoutLooks
+# An app with them is for your own devices. Publishing one is a decision of its own (docs/SKINS.md of the kit). Without them: build_apk.ps1 -WithoutLooks
 import hashlib, json, os, re, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.stdout.reconfigure(encoding='utf8')

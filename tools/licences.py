@@ -205,8 +205,10 @@ def everything():
     whole += f'\n\n\n==== Apache-2.0\n\n{tools_texts.apache}' + ''.join(f'\n\n==== {n[:-4]}\n\n{t}' for n, t in sorted(tools_texts.files.items())) + f'\n\n==== GPL-3.0-or-later, the licence of these tools\n\n{read(GPL)}'
     out[os.path.join(RUST, 'paradox-cli', 'src', 'licences.txt')] = whole
     top = '# What we use from others\n\nThank you. Made by `tools/licences.py` out of the libraries themselves, so change nothing here by hand. '
-    out[os.path.join(ROOT, 'public', 'launcher', 'THIRD_PARTY.md')] = top + 'The full texts are in the app under **Settings › About › Open source**, and in `android-app/app/src/main/assets/licenses`.\n\n' + table('In the app', app) + '\n' + table('In the PC tools', tools)
-    out[os.path.join(ROOT, 'public', 'kit', 'THIRD_PARTY.md')] = top + '`paradox licences` prints the full texts.\n\n' + table('In the PC tools', tools)
+    pages = os.path.join(ROOT, 'public')   # in the public project the page lies in front, and the kit is a project of its own
+    out[os.path.join(pages, 'launcher', 'THIRD_PARTY.md') if os.path.isdir(pages) else os.path.join(ROOT, 'THIRD_PARTY.md')] = top + 'The full texts are in the app under **Settings › About › Open source**, and in `android-app/app/src/main/assets/licenses`.\n\n' + table('In the app', app) + '\n' + table('In the PC tools', tools)
+    if os.path.isdir(pages):
+        out[os.path.join(pages, 'kit', 'THIRD_PARTY.md')] = top + '`paradox licences` prints the full texts.\n\n' + table('In the PC tools', tools)
     return out
 
 

@@ -21,8 +21,8 @@ import java.util.zip.ZipInputStream
 class DriverRefused(message: String) : IOException(message)
 
 /**
- * The graphics drivers a game can run with: the phone's own, the ones of [DriverCatalog], and files the player adds
- *. A driver is code that runs inside
+ * The graphics drivers a game can run with: the phone's own, the ones of [DriverCatalog], and files the player adds.
+ * A driver is code that runs inside
  * the games, so an own file is always the player's own choice: nothing is taken from a shared folder, from a game or
  * from a mod, and the list says "Your file". Also the Crash Guard, which takes a driver back when a game dies with
  * it at the start.

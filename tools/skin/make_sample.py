@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
-# Draws a small game of our own, "Lighthouse", and dresses it exactly by the steps in the kit's docs/SKINS.md. It proves that the recipe works,
+# Draws a small game of our own, "Lighthouse", and dresses it exactly by the steps in docs/SKINS.md of the kit. It proves that the recipe works,
 # and it is free of anyone else's art: tests and public pictures may use it.
 #   python tools/skin/make_sample.py LETTERS.ttf        any freely licensed font (brand/fonts has one)
 import sys, os, subprocess, wave, shutil, numpy as np

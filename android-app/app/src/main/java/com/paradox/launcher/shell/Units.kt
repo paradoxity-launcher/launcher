@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
  * How big the stage is. One unit is 1/720 of a screen's height, and every length of the new launcher is given in units.
  *
  * A small phone gets fewer units, not smaller ones: the smallest letters are [TEXT] units high and never get under
- * 14 sp. So nothing shrinks there, only the empty room between things does. the kit's docs/SKINS.md, "Numbers are units".
+ * 14 sp. So nothing shrinks there, only the empty room between things does. The kit's docs/SKINS.md, "Numbers are units".
  *
  * [tap]: how many units a finger needs, 48 dp. 0 on a screen that can't be touched. [scale]: dp in one unit.
  */
