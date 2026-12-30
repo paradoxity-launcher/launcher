@@ -94,6 +94,7 @@ What changed from version to version: [CHANGELOG.md](CHANGELOG.md).
 
 - **Games keep the licence they have.** The GPL would ask every game that runs in it to be open as well. Ours has a [written permission](NOTICE.md#games-keep-their-own-licence) that it doesn't.
 - **What a game takes along** (`native-host/include`, `sample-port`) is MIT.
+- **Our server is not open source,** and only we run it. It carries friends, playing together and the locked saves in the cloud. Without it the launcher still starts every game, keeps your saves on the device, and updates itself.
 - **The name Paradoxity and the sign** stay with us. A launcher you changed gets a name and a sign of its own.
 
 All of it in one place: [NOTICE.md](NOTICE.md). What we use from others: [THIRD_PARTY.md](THIRD_PARTY.md).

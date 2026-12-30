@@ -25,4 +25,5 @@ The names Paradoxity and Paradox Launcher, the lettering and the sign (the impos
 | `native-host/include`: the header every game includes | [MIT](native-host/include/LICENSE) |
 | `sample-port`: the sample game, and the small ports beside it | [MIT](sample-port/LICENSE) |
 | What we use from others | [THIRD_PARTY.md](THIRD_PARTY.md) |
+| Our server, which friends, playing together and the cloud go through | Not open source, not in this project, and run by us alone. The launcher works without it |
 | Three short recordings in the finished app: turning from game to game, and something earned | Made with ElevenLabs, not under the GPL, and not in this project. Built from here, the launcher makes these sounds itself |
