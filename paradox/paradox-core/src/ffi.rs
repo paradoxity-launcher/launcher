@@ -685,7 +685,7 @@ mod disc_ffi {
     static TOTAL: AtomicU64 = AtomicU64::new(0);
     static CANCEL: AtomicBool = AtomicBool::new(false);
 
-    /// `{"game_id":"RBNEG9","title":"...","revision":0}` for a disc image (header only).
+    /// `{"game_id":"ABCDE1","title":"...","revision":0}` for a disc image (header only).
     /// Buffer contract as `paradox_vfs_list_dir`; -1 when it is not a disc image.
     #[no_mangle]
     pub unsafe extern "C" fn paradox_disc_probe(path: *const c_char, buf: *mut c_char, cap: usize) -> isize {

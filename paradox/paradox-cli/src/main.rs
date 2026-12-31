@@ -240,7 +240,7 @@ enum DiscCommands {
         game: String,
         #[arg(long, default_value = "")]
         title: String,
-        /// Game id the image must have, e.g. RBNEG9
+        /// Game id the image must have, e.g. ABCDE1
         #[arg(long, default_value = "")]
         disc_id: String,
         /// SHA-256 main.dol must have

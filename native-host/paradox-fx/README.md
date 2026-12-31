@@ -1,6 +1,6 @@
 # Paradox FX
 
-Upscaling and frame generation for Paradox Launcher ports, written for phones and
+Upscaling and frame generation for Paradoxity Launcher ports, written for phones and
 handhelds first. It is one static library with its own shaders, and any Vulkan port can
 link it. It is original work, not derived from FSR, DLSS or XeSS code.
 

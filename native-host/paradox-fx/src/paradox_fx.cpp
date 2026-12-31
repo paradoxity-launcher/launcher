@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
-// Paradox FX: upscaling and frame generation. Original work for the Paradox Launcher SDK.
+// Paradox FX: upscaling and frame generation. Original work for the Paradoxity Launcher SDK.
 #include "paradox_fx.h"
 
 #include <algorithm>

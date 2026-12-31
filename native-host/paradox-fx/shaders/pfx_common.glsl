@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
-// Paradox FX shared declarations. Original work for the Paradox Launcher SDK.
+// Paradox FX shared declarations. Original work for the Paradoxity Launcher SDK.
 layout(push_constant) uniform PFX {
     vec4 rect;    // output quad, NDC x0,y0,x1,y1 (display orientation)
     vec4 turn;    // xy: cos, sin of the swapchain pre-rotation

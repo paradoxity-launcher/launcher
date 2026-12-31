@@ -34,7 +34,7 @@ object UpdateNews {
     fun of(u: UpdatesState, launcherCode: Long, launcherVersion: String): List<News> = buildList {
         u.launcher?.takeIf { !it.foreignSigner }?.let { l ->
             val e = l.entry
-            add(News(e.id, e.title.ifBlank { "Paradox Launcher" }, launcherVersion, e.version, l.downloadBytes,
+            add(News(e.id, e.title.ifBlank { "Paradoxity Launcher" }, launcherVersion, e.version, l.downloadBytes,
                 releases(e).takeWhile { it.versionCode > launcherCode }.ifEmpty { listOf(newest(e)) }, launcher = true))
         }
         u.available.forEach { g ->

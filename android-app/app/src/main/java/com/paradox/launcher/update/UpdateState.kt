@@ -46,7 +46,7 @@ data class UpdatesState(
      * What has to be updated before playing with somebody on another device: the launcher first, then
      * the game. Null: both are the newest that is known. A game that already runs is never asked, and neither is one played alone.
      */
-    fun behind(gameId: String? = null): Behind? = launcher?.let { Behind(null, it.entry.title.ifBlank { "Paradox Launcher" }) }
+    fun behind(gameId: String? = null): Behind? = launcher?.let { Behind(null, it.entry.title.ifBlank { "Paradoxity Launcher" }) }
         ?: gameId?.let(::forGame)?.takeIf { it.installed != null }?.let { Behind(it.entry.id, it.entry.title) }
 
     /** Everything [behind] could say, for a game's own process, which looks at no feed: ids of games, and [LAUNCHER]. */

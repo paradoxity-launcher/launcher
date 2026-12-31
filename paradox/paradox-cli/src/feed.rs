@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
-//! Update feeds (`paradox feed ...`): publish packs so the Paradox Launcher updates them by
+//! Update feeds (`paradox feed ...`): publish packs so the Paradoxity Launcher updates them by
 //! downloading only what changed.
 //!
 //! A feed is a folder of static files. Any host that serves files with HTTP range requests can
@@ -126,7 +126,7 @@ pub enum FeedCommand {
         #[arg(long, default_value = "")]
         notes: String,
         /// Name shown in the launcher
-        #[arg(long, default_value = "Paradox Launcher")]
+        #[arg(long, default_value = "Paradoxity Launcher")]
         title: String,
         /// Put the APK into a folder of its own instead of the site's, as with a game (`feed publish --home`)
         #[arg(long)]
@@ -2133,7 +2133,7 @@ mod tests {
 
         let v1 = w.join("v1.apk");
         write_launcher(&v1, 1, 1, Some(b"cert A"), "");
-        let e1 = publish_apk(&v1, &site, &key, "", "Paradox Launcher", None, 1, &[], false, false).unwrap();
+        let e1 = publish_apk(&v1, &site, &key, "", "Paradoxity Launcher", None, 1, &[], false, false).unwrap();
         assert_eq!(e1.kind, LAUNCHER_KIND);
         assert_eq!((e1.version_code, e1.version.as_str()), (1, "1.1"));
         assert_eq!(e1.pack, format!("launcher/{LAUNCHER_ID}/{}.apk", &e1.sha256[..16]));
@@ -2142,7 +2142,7 @@ mod tests {
 
         let v2 = w.join("v2.apk");
         write_launcher(&v2, 2, 2, Some(b"cert A"), "");
-        let e2 = publish_apk(&v2, &site, &key, "Faster start", "Paradox Launcher", None, 1, &[], false, false).unwrap();
+        let e2 = publish_apk(&v2, &site, &key, "Faster start", "Paradoxity Launcher", None, 1, &[], false, false).unwrap();
         let (cat, _) = open_feed(&fs::read(site.join(FEED_FILE)).unwrap(), Some(&parse_public_key(&pubkey).unwrap())).unwrap();
         assert_eq!(cat.serial, 2);
         let listed = cat.games.iter().find(|g| g.id == LAUNCHER_ID).unwrap();
@@ -2157,23 +2157,23 @@ mod tests {
         assert!(got * 4 < e2.size, "update downloaded {got} of {}", e2.size);
 
         // What publish-apk refuses: going back, reusing a versionCode, another signer, no v2/v3.
-        assert!(publish_apk(&v1, &site, &key, "", "Paradox Launcher", None, 1, &[], false, false).is_err());
+        assert!(publish_apk(&v1, &site, &key, "", "Paradoxity Launcher", None, 1, &[], false, false).is_err());
         let same_code = w.join("v2b.apk");
         write_launcher(&same_code, 2, 3, Some(b"cert A"), "");
-        assert!(publish_apk(&same_code, &site, &key, "", "Paradox Launcher", None, 1, &[], false, false).is_err());
+        assert!(publish_apk(&same_code, &site, &key, "", "Paradoxity Launcher", None, 1, &[], false, false).is_err());
         let other_signer = w.join("v3.apk");
         write_launcher(&other_signer, 3, 3, Some(b"cert B"), "");
-        assert!(publish_apk(&other_signer, &site, &key, "", "Paradox Launcher", None, 1, &[], false, false).is_err());
+        assert!(publish_apk(&other_signer, &site, &key, "", "Paradoxity Launcher", None, 1, &[], false, false).is_err());
         let unsigned = w.join("v4.apk");
         write_launcher(&unsigned, 4, 4, None, "");
-        assert!(publish_apk(&unsigned, &site, &key, "", "Paradox Launcher", None, 1, &[], false, false).is_err());
+        assert!(publish_apk(&unsigned, &site, &key, "", "Paradoxity Launcher", None, 1, &[], false, false).is_err());
         // Somebody's own build starts games nobody signed: never for players, whatever else is right about it.
         let own = w.join("v5.apk");
         let manifest = crate::apk::testing::manifest_xml(LAUNCHER_ID, 5, "5.0");
         crate::apk::testing::write_apk(&own, &[("AndroidManifest.xml", manifest, true), (OWN_BUILD, b"own".to_vec(), true)], Some(b"cert A"));
-        assert!(publish_apk(&own, &site, &key, "", "Paradox Launcher", None, 1, &[], true, true).unwrap_err().contains("own build"));
+        assert!(publish_apk(&own, &site, &key, "", "Paradoxity Launcher", None, 1, &[], true, true).unwrap_err().contains("own build"));
         // Publishing the same APK again changes nothing for players.
-        let again = publish_apk(&v2, &site, &key, "Faster start", "Paradox Launcher", None, 1, &[], false, false).unwrap();
+        let again = publish_apk(&v2, &site, &key, "Faster start", "Paradoxity Launcher", None, 1, &[], false, false).unwrap();
         assert_eq!(again.sha256, e2.sha256);
 
         // `feed remove` takes the launcher off, files included.
@@ -2197,7 +2197,7 @@ mod tests {
         write_launcher(&leaky, 1, 1, Some(b"cert A"), "\0/home/zebracorn/src/host.cpp\0");
         let found = privacy_scan_apk(&leaky, &words).unwrap();
         assert!(found.iter().any(|f| f.place == "lib/arm64-v8a/libhost.so" && f.context.contains("/home/zebracorn/")), "{found:?}");
-        assert!(publish_apk(&leaky, &w.join("site"), &key, "", "Paradox Launcher", None, 1, &words, false, false).is_err());
+        assert!(publish_apk(&leaky, &w.join("site"), &key, "", "Paradoxity Launcher", None, 1, &words, false, false).is_err());
 
         // Binary XML keeps its strings in UTF-16.
         let wide = w.join("wide.apk");

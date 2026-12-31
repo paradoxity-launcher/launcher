@@ -67,7 +67,7 @@ function New-LauncherApk([string]$Out, [int]$Code, [int]$DexSeed, [int]$DexLengt
     $manifest = Join-Path $dir "AndroidManifest.xml"
     Set-Content -LiteralPath $manifest -Encoding ASCII -Value @"
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.paradox.launcher">
-    <application android:label="Paradox Launcher fixture" />
+    <application android:label="Paradoxity Launcher fixture" />
 </manifest>
 "@
     $base = Join-Path $dir "base.apk"

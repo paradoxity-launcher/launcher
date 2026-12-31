@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
-// Paradox FX: upscaling and frame generation for Paradox Launcher ports.
+// Paradox FX: upscaling and frame generation for Paradoxity Launcher ports.
 //
-// Original work for the Paradox Launcher SDK. Any Vulkan 1.1 port can link it: it
+// Original work for the Paradoxity Launcher SDK. Any Vulkan 1.1 port can link it: it
 // loads its own device entry points, owns its images and pipelines, and draws into
 // the port's own present render pass.
 //

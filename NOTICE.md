@@ -16,7 +16,7 @@ You may combine this program, while it runs, with games and mods that talk to it
 
 *Additional terms under section 7 of the GNU GPL, letters c and e.*
 
-The names Paradoxity and Paradox Launcher, the lettering and the sign (the impossible triangle) are not given away with the code. Unchanged copies may carry them, and you may say where your version comes from. A changed version has to say that it was changed, and needs a name and a sign of its own, so that nobody takes it for ours.
+The names Paradoxity and Paradoxity Launcher, the lettering and the sign (the impossible triangle) are not given away with the code. Unchanged copies may carry them, and you may say where your version comes from. A changed version has to say that it was changed, and needs a name and a sign of its own, so that nobody takes it for ours.
 
 ## Parts under other licences
 

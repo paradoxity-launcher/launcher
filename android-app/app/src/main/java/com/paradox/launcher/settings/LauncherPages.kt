@@ -164,14 +164,14 @@ private fun updateRows(st: ParadoxUiState, vm: ParadoxViewModel) = buildList {
             verb = if (run) "Pause" else if (n.id in u.resumable) "Continue" else if (ready) "Install" else "Update",
             details = if (n.from.isBlank() || n.to.isBlank()) emptyList() else listOf("Version" to "${n.from} to ${n.to}")))
     }
-    if (u.launcher?.foreignSigner == true) add(InfoRow("upd:other", "Paradox Launcher", "Not possible",
+    if (u.launcher?.foreignSigner == true) add(InfoRow("upd:other", "Paradoxity Launcher", "Not possible",
         "The new version was signed by somebody else than yours, so Android refuses it. Ask where you got this one. Back up your saves before you remove it."))
     add(ActionRow("upd:check", "Check for updates", (u.error?.let { "Could not look. $it " } ?: "") + if (u.lastChecked > 0) "Last checked ${momentOf(u.lastChecked)}." else "Not checked yet.",
         run = { vm.checkForUpdates(true) }, enabled = !u.checking, value = if (u.checking) "Checking" else if (u.error != null) "Failed" else null, verb = "Check"))
     add(flip("upd:auto", "Check automatically", "Looks for updates when Paradox starts. Nothing downloads until you pick it.", st.settings.autoUpdateCheck) { vm.setAutoUpdateCheck(it) })
     val fine = st.allGames.filter { g -> !g.remote && !g.isDemoEntry && u.catalog?.entries?.any { it.id == g.id } == true && u.forGame(g.id) == null }
     if (u.catalog != null) add(InfoRow("upd:ok", "Up to date", "${fine.size + if (u.launcher == null) 1 else 0}", "What needs no update.",
-        details = listOfNotNull(if (u.launcher == null) "Paradox Launcher" to BuildConfig.VERSION_NAME else null) + fine.map { it.title to it.version.ifBlank { "Installed" } }))
+        details = listOfNotNull(if (u.launcher == null) "Paradoxity Launcher" to BuildConfig.VERSION_NAME else null) + fine.map { it.title to it.version.ifBlank { "Installed" } }))
     add(if (storageGranted()) InfoRow("upd:vault", "Save backups", "On", "Backed up after each session and before updates, into your ParadoxSaves folder.")
         else InfoRow("upd:vault", "Save backups", "Only in the app", "Allow access to your files under Games. Then the copies also go into your ParadoxSaves folder, where they stay when Paradox is removed."))
     add(InfoRow("upd:source", "Update source", u.host, "Every file is checked before it is used. Nothing about you or your device is sent."))
@@ -268,7 +268,7 @@ private fun aboutRows(st: ParadoxUiState, vm: ParadoxViewModel): List<SettingRow
     val c = st.capabilities
     val made = "Made with"
     return listOfNotNull(
-        InfoRow("ver", "Paradox Launcher", BuildConfig.VERSION_NAME, if (BuildConfig.OWN) "Your own build. It also starts games nobody signed, so keep it for yourself. It doesn't update by itself." else "Games on your phone that look and feel like themselves."),
+        InfoRow("ver", "Paradoxity Launcher", BuildConfig.VERSION_NAME, if (BuildConfig.OWN) "Your own build. It also starts games nobody signed, so keep it for yourself. It doesn't update by itself." else "Games on your phone that look and feel like themselves."),
         InfoRow("tier", "Your device", phoneClass(st.tier), if (st.settings.deviceClass != null) "Set in Developer options. Yours is: ${phoneClass(c.detectedTier)}." else "Used for Auto and for the estimates."),
         InfoRow("gpu", "GPU", c.gpuFamily, c.gpuRenderer),
         InfoRow("soc", "Chip", c.socLabel.ifBlank { "Unknown" }, "${c.cpuCores} cores" + (c.cpuMaxGhz?.let { ", up to %.2f\u00a0GHz".format(Locale.US, it) } ?: "") + "."),

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright 2026 Paradoxity and contributors
-"""Virtual controllers for testing Paradox Launcher without the hardware.
+"""Virtual controllers for testing Paradoxity Launcher without the hardware.
 
 Writes a script for Android's own `/system/bin/uinput` tool (the one CTS uses). The adb shell user
 is in the `uhid` group, so this works on a stock emulator or phone without root. The pad gets a

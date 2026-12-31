@@ -174,7 +174,7 @@ class UpdateLook : PagesLookBase() {
         (versions downTo 1).map { Release("b$it", "1.$it", it.toLong(), if (it == 2) "" else notes) }, launcher, fresh, if (fresh) "Keep the lamp burning through the long winter, and bring every boat home." else "")
     private val game = news("g", "Lighthouse", 4)
     private val long = news("h", "The Extraordinarily Long Name of a Game Nobody Drew Anything for", 1)
-    private val launcher = news("l", "Paradox Launcher", 2, launcher = true)
+    private val launcher = news("l", "Paradoxity Launcher", 2, launcher = true)
     private val fresh = news("n", "Still on its Way", 0, fresh = true)
 
     private inner class Work(override var things: List<News>, override var state: UpdatesState = UpdatesState()) : UpdateWork {

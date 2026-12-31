@@ -4,7 +4,7 @@
 #pragma once
 
 /**
- * paradox_port.h — the Paradox Launcher port SDK (v9).
+ * paradox_port.h — the Paradoxity Launcher port SDK (v9).
  *
  * The same ABI as aurora_port.h, under Paradox names. Export `paradox_port_bind` (preferred)
  * or `aurora_port_bind`; the runner looks for `paradox_port_bind` first.

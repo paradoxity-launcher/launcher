@@ -5,7 +5,7 @@
 
 /**
  * aurora_port.h — Optional Single-Header C/C++ Port Integration SDK
- * (Paradox Launcher; include paradox_port.h for the Paradox* names)
+ * (Paradoxity Launcher; include paradox_port.h for the Paradox* names)
  *
  * Drop this header into any C++ PC game decomp compiled for Android ARM64.
  * Your port works WITHOUT this header (via transparent POSIX/libc VFS hooking),
@@ -148,7 +148,7 @@ typedef struct AuroraHostApi {
     void (*report_frame)(void);
     void (*request_exit)(int32_t code);
 
-    /* ---- SDK v3 (Paradox Launcher). Only present when sdk_version >= 3. ---- */
+    /* ---- SDK v3 (Paradoxity Launcher). Only present when sdk_version >= 3. ---- */
 
     /* PARADOX_LAYOUT_*: the labels printed on the pad the player last used. Updated live. */
     volatile int32_t button_layout;

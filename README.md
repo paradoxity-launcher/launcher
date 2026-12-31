@@ -44,7 +44,7 @@
 ## Install
 
 1. You need Android 9 or newer on a 64-bit ARM device.
-2. Get `Paradox-Launcher.apk` from the [newest release](https://github.com/paradoxity-launcher/launcher/releases/latest), open it on your device, and allow your browser to install apps. The same file is on our [download page](https://paradoxity-launcher.github.io/updates/). There is no third source.
+2. Get `Paradoxity-Launcher.apk` from the [newest release](https://github.com/paradoxity-launcher/launcher/releases/latest), open it on your device, and allow your browser to install apps. The same file is on our [download page](https://paradoxity-launcher.github.io/updates/). There is no third source.
 3. Want to be sure it is ours? Compare the certificate with the one in the [updates project](https://github.com/paradoxity-launcher/updates#is-it-ours).
 
 From then on it updates itself. Games are in projects of their own, the launcher finds them by itself.

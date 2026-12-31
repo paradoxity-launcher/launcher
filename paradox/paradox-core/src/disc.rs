@@ -29,7 +29,7 @@ use crate::vfs::ParadoxVfs;
 /// What a disc image is, from its header alone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscProbe {
-    /// 6-character game id, e.g. `RBNEG9`.
+    /// 6-character game id, e.g. `ABCDE1`.
     pub game_id: String,
     pub title: String,
     pub disc_num: u8,
@@ -54,7 +54,7 @@ pub struct DataPackSpec {
     /// The game's pack id: the data pack's `target_game`.
     pub game: String,
     pub title: String,
-    /// Disc game id the image must have, e.g. `RBNEG9`.
+    /// Disc game id the image must have, e.g. `ABCDE1`.
     pub disc_id: String,
     /// SHA-256 (hex) of `sys/main.dol`, when the port is built for one revision.
     pub dol_sha256: String,

@@ -399,7 +399,7 @@ class UpdateTest {
         val cat = c.fetchCatalog()
         val entry = launcher(cat)
         val installed = File(tmp.newFolder("app"), "base.apk").also { launcherV1.copyTo(it) }
-        val target = File(tmp.newFolder("updates"), "paradox-launcher-2.apk")
+        val target = File(tmp.newFolder("updates"), "launcher-2.apk")
         val r = PackUpdater(c, tmp.newFolder("work")).run(cat, entry, installed, sha(installed), target, {}, { false })
         assertArrayEquals(File(site, entry.pack).readBytes(), target.readBytes())
         assertEquals(entry.updatesFrom[sha(launcherV1).take(16)], r.downloaded)
@@ -413,7 +413,7 @@ class UpdateTest {
         // A launcher installed by hand, with no build the feed knows: read locally, same download.
         val t2 = CountingTransport()
         val c2 = client(t2)
-        val target2 = File(tmp.newFolder("updates2"), "paradox-launcher-2.apk")
+        val target2 = File(tmp.newFolder("updates2"), "launcher-2.apk")
         PackUpdater(c2, tmp.newFolder("work2")).run(c2.fetchCatalog(), entry, installed, null, target2, {}, { false })
         assertArrayEquals(target.readBytes(), target2.readBytes())
         assertEquals(r.downloaded, t2.rangeBytes.get())
@@ -424,7 +424,7 @@ class UpdateTest {
         val cat = client().verify(File(site, "feed.json").readBytes())
         val entry = launcher(cat)
         val running = ApkFile.read(launcherV1).signers
-        val apk = File(tmp.newFolder(), "paradox-launcher-2.apk").also { File(site, entry.pack).copyTo(it) }
+        val apk = File(tmp.newFolder(), "launcher-2.apk").also { File(site, entry.pack).copyTo(it) }
         LauncherUpdate.verify(apk, entry, launcherId, 1L, running)
 
         // Not newer than the running launcher.

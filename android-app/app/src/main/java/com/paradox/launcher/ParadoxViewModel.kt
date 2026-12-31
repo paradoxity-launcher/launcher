@@ -286,7 +286,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     private val feedClient = FeedClient(feedConfig, File(app.filesDir, "updates/feed_state.json"))
     private val updater = PackUpdater(feedClient, File(app.filesDir, "updates"))
     private val updateCancel = AtomicBoolean(false)
-    /** Downloaded launcher APKs, `paradox-launcher-<versionCode>.apk`, until installed. */
+    /** Downloaded launcher APKs, `launcher-<versionCode>.apk`, until installed. */
     private val launcherApkDir = File(app.filesDir, "updates/launcher")
     /** SHA-256 and signer certificates of the installed APK (read once, off the main thread). */
     @Volatile private var ownApk: Pair<String, List<String>>? = null
@@ -1945,10 +1945,10 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         return LauncherUpdate.offer(cat, packageName, installedVersion.first, sha.ifBlank { null }, signers)
     }
 
-    private fun launcherApk(entry: CatalogEntry) = File(launcherApkDir, "paradox-launcher-${entry.versionCode}.apk")
+    private fun launcherApk(entry: CatalogEntry) = File(launcherApkDir, "launcher-${entry.versionCode}.apk")
 
     /** versionCode of a file in [launcherApkDir] (its `.partial` too), or null. */
-    private fun launcherApkCode(f: File) = f.name.removePrefix("paradox-launcher-").substringBefore(".apk").toLongOrNull()
+    private fun launcherApkCode(f: File) = f.name.substringBefore(".apk").substringAfterLast("-").toLongOrNull()
 
     /** The offered build is downloaded and was verified: the next press installs it. */
     private fun launcherReady(offer: LauncherOffer?): Boolean = offer != null &&
@@ -1960,7 +1960,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         val pending = prefs.getLong("launcher_pending_install", 0L)
         if (pending > 0 && installedVersion.first >= pending) {
             prefs.edit().remove("launcher_pending_install").remove("launcher_apk_verified").apply()
-            showBanner("Paradox Launcher updated to ${installedVersion.second}.")
+            showBanner("Paradoxity Launcher updated to ${installedVersion.second}.")
         }
         launcherApkDir.listFiles()?.forEach { f ->
             val code = launcherApkCode(f)

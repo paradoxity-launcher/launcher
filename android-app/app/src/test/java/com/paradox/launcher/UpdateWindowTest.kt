@@ -35,7 +35,7 @@ class UpdateWindowTest {
 
     private val game = News("g", "Lighthouse", "1.0", "1.1", 45L shl 20, listOf(Release("c", "1.1", 2, "- faster")), launcher = false)
     private val other = game.copy(id = "h", title = "Harbour", bytes = 5L shl 20)
-    private val launcher = News("l", "Paradox Launcher", "0.2", "0.3", 10L shl 20, listOf(Release("c", "0.3", 3, "new menu")), launcher = true)
+    private val launcher = News("l", "Paradoxity Launcher", "0.2", "0.3", 10L shl 20, listOf(Release("c", "0.3", 3, "new menu")), launcher = true)
     private val fresh = News("n", "New Game", "", "1.0", 400L shl 20, emptyList(), launcher = false, fresh = true)
 
     private inner class Work(override var things: List<News>, override var state: UpdatesState = UpdatesState()) : UpdateWork {

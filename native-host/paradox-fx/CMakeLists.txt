@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
-# Paradox FX: upscaling and frame generation for Paradox Launcher ports.
+# Paradox FX: upscaling and frame generation for Paradoxity Launcher ports.
 # add_subdirectory() this folder, then link `paradox_fx`. The port supplies the Vulkan
 # headers (target_include_directories on paradox_fx, or the platform's own).
 cmake_minimum_required(VERSION 3.16)
