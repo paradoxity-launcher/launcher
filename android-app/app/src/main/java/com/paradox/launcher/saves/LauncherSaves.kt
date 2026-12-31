@@ -25,6 +25,7 @@ import com.paradox.launcher.sheet.Sheet
 import com.paradox.launcher.sheet.SheetLine
 import com.paradox.launcher.sheet.SheetRow
 import com.paradox.launcher.social.MultiplayerController
+import com.paradox.launcher.social.NetTrouble
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -75,11 +77,11 @@ class LauncherSaves(private val vm: ParadoxViewModel, private val context: Conte
         !on -> "The cloud is off."
         vm.people.id == null -> "With an account they go to the cloud by themselves."
         vm.uiState.value.updates.catalog?.network == null -> "The cloud isn't open yet."
-        else -> null
+        else -> vm.uiState.value.run { social.noCloud(profile.name) }
     }
 
     /** Everything that decides what the cloud can do. When one of it changes, it looks again. */
-    private data class Known(val games: Set<String>, val open: Boolean, val who: String?, val address: Boolean)
+    private data class Known(val games: Set<String>, val open: Boolean, val trouble: NetTrouble, val who: String?, val address: Boolean)
 
     fun start() {
         // The process of a running game must find it, and never makes one itself.
@@ -88,7 +90,7 @@ class LauncherSaves(private val vm: ParadoxViewModel, private val context: Conte
         scope.launch { cloud.room.collect { room = it } }
         scope.launch { watch() }
         scope.launch {
-            vm.uiState.map { s -> if (!s.loaded) null else Known(s.allGames.filter { !it.remote }.mapTo(HashSet()) { it.id }, s.social.open, s.profile.name, s.updates.catalog?.network != null) }
+            vm.uiState.map { s -> if (!s.loaded) null else Known(s.allGames.filter { !it.remote }.mapTo(HashSet()) { it.id }, s.social.open, s.social.trouble, s.profile.name, s.updates.catalog?.network != null) }
                 .distinctUntilChanged().collectLatest { if (it != null) { delay(300); cloud.look() } }
         }
     }
@@ -140,6 +142,7 @@ class LauncherSaves(private val vm: ParadoxViewModel, private val context: Conte
                 g.cloudOff -> Unit
                 !on -> add(SheetRow("on", "Turn the cloud on", "For all your games. After you play, their saves go up by themselves.") { turn(true) })
                 vm.people.id == null -> add(SheetRow("account", "Make an account", "It takes a name, nothing else.") { vm.shell.account() })
+                closed() != null -> vm.uiState.value.social.trouble.let { t -> vm.people.solves(t)?.let { add(SheetRow("solve", it, "Your account and your saves stay.") { vm.people.solve(t) }) } }
             }
             add(SheetRow("now", "Back up now", backs(g, any), enabled = any) { vm.backupSaves(id) })
             add(SheetRow("older", "Earlier versions", "Go back to how it was before.", stays = true) { older(id) })
@@ -149,6 +152,20 @@ class LauncherSaves(private val vm: ParadoxViewModel, private val context: Conte
                 if (!keeps(id)) add(SheetRow("drop", "Delete from the cloud", "Your save on this device stays.", danger = true, sure = "Press again to delete it") { drop(id) })
             }
         })
+    }
+
+    /** Where a backup by hand is now. It waits a moment for the cloud, so that the answer is true. */
+    suspend fun backedUp(id: String): String {
+        val here = "Backed up on this device."
+        if (!keeps(id)) return here
+        closed()?.let { return "$here $it" }
+        withTimeoutOrNull(ANSWER_MS) { cloud.look(id).join() }
+        return when (state(id).mark) {
+            CloudMark.SAVED -> "Backed up, here and in the cloud."
+            CloudMark.ASKS -> "$here The cloud has a different save. Choose the one you go on with."
+            CloudMark.MOVING -> "$here It is on its way to the cloud."
+            else -> "$here ${state(id).why.ifEmpty { "It goes to the cloud when there is a connection." }}"
+        }
     }
 
     /** What a backup by hand holds. */
@@ -358,6 +375,7 @@ class LauncherSaves(private val vm: ParadoxViewModel, private val context: Conte
         private const val SURE = "Press again to go back to it"
         private const val SOON_MS = 12_000L
         private const val LATER_MS = 30_000L
+        private const val ANSWER_MS = 6_000L
         private const val NO_LINE = "The cloud can't be reached right now."
         private const val CLOSE_FIRST = "Close the game first."
         const val STAYS_HERE = "They stay on this device. Its worlds are too big for the cloud."

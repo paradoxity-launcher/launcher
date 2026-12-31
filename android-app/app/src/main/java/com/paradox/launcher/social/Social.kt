@@ -54,9 +54,9 @@ enum class NetTrouble(val title: String, val text: String) {
     CONNECTING("Connecting", "One moment."),
     UPDATE_FIRST("Update first", "There is a newer version, and playing with others needs it. Your games work without it."),
     NO_CONNECTION("No connection", "Paradox keeps trying. Your games work without it."),
-    NAME_TAKEN("Someone else has your name", "Choose another one under You, My ID file."),
-    NAME_REFUSED("That name is not allowed", "Choose another one under You, My ID file."),
-    NAME_KEPT("That name is kept back", "Choose another one under You, My ID file."),
+    NAME_TAKEN("Someone else has your name", "Take another one, here or under You, My ID file. Your account, saves and friends stay."),
+    NAME_REFUSED("Your name is not allowed", "Take another one, here or under You, My ID file. Your account, saves and friends stay."),
+    NAME_KEPT("Your name is kept back", "Friends and the cloud need another one, here or under You, My ID file. Your account and saves stay."),
     BANNED("This account is banned", "Your games work as before.")
 }
 
@@ -81,6 +81,16 @@ data class Social(
         trouble == NetTrouble.BANNED -> banned(code)
         code.isEmpty() -> trouble.text
         else -> "${trouble.text} Your code: $code."
+    }
+
+    /** Why the cloud doesn't take this player's saves either. Null: nothing that waiting wouldn't solve. */
+    fun noCloud(name: String): String? = if (open) null else when (trouble) {
+        NetTrouble.NAME_TAKEN -> "The cloud needs another name: someone else has @$name."
+        NetTrouble.NAME_REFUSED -> "The cloud needs another name: @$name is not allowed."
+        NetTrouble.NAME_KEPT -> "The cloud needs another name: @$name is kept back."
+        NetTrouble.BANNED -> "This account is banned, so the cloud is closed for it."
+        NetTrouble.UPDATE_FIRST -> "The cloud needs the newest version of Paradox."
+        else -> null
     }
 
     /** The red number on Multiplayer. */

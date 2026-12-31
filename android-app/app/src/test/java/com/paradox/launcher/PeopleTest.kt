@@ -73,7 +73,7 @@ class PeopleTest {
 
     @Test fun withoutANetworkThereIsOneCardThatSaysWhy() {
         val kept = FriendCards.of(Social(trouble = NetTrouble.NAME_KEPT, code = "AB12"), solve = { "Another name" }).single() as FriendCard.Trouble
-        assertEquals("Another name", kept.does); assertTrue(kept.text, kept.text.endsWith("My ID file. Your code: AB12."))
+        assertEquals("Another name", kept.does); assertTrue(kept.text, kept.text.endsWith("Your account and saves stay. Your code: AB12."))
         // A ban says until when and why. An hour that is over soon, and one that never is.
         val soon = 499_700L * 3600
         val day = java.time.Instant.ofEpochSecond(soon).atZone(java.time.ZoneId.systemDefault())

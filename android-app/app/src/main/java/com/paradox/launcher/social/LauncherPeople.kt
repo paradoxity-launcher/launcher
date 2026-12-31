@@ -119,7 +119,7 @@ class LauncherPeople(private val vm: ParadoxViewModel, private val context: Cont
     fun solves(what: NetTrouble): String? = when (what) {
         NetTrouble.NO_ACCOUNT -> "Make an account"
         NetTrouble.UPDATE_FIRST -> "Update Paradox"
-        in NAMES -> "Another name"
+        in NAMES -> "Take another name"
         else -> null
     }
 

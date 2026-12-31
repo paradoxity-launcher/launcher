@@ -170,7 +170,13 @@ class ParadoxNetwork(
             val began = now()
             val refused = runCatching { once(g) }.getOrNull()
             currentCoroutineContext().ensureActive()
-            if (refused != null) { _state.value = Social(trouble = refused.first, code = refused.second); return }
+            if (refused != null) {
+                _state.value = Social(trouble = refused.first, code = refused.second)
+                // A kept name can be given to this key at any moment. Everything else changes only with the account.
+                if (refused.first != NetTrouble.NAME_KEPT) return
+                delay(KEPT_MS)
+                continue
+            }
             fails = if (now() - began > 60_000) 0 else fails + 1
             // A short gap isn't worth telling.
             if (fails > 1) _state.value = Social(trouble = NetTrouble.NO_CONNECTION)
@@ -299,6 +305,7 @@ class ParadoxNetwork(
     companion object {
         const val WORK_BITS = 18
         /** The language of this launcher, and the oldest one of a server it still understands. The server has the same two numbers. */
+        private const val KEPT_MS = 20_000L
         const val SPEAKS = 2
         const val LEAST = 2
         private const val INVITE_SECONDS = 900

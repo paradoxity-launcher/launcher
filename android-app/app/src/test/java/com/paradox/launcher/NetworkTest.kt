@@ -2,6 +2,9 @@
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
 package com.paradox.launcher
 
+import org.junit.Assert.assertNotNull
+import java.nio.file.Files
+import java.io.File
 import com.paradox.launcher.account.ParadoxId
 import com.paradox.launcher.social.Being
 import com.paradox.launcher.social.GameRef
@@ -138,6 +141,29 @@ class NetworkTest {
         val w = ParadoxNetwork.count(raw)
         val d = sha256("paradox network, work, 1\n".toByteArray() + raw + ByteBuffer.allocate(8).putLong(w).array())
         assertEquals(0, d[0].toInt()); assertEquals(0, d[1].toInt()); assertEquals(0, d[2].toInt() and 0xC0)
+    }
+
+    /** The owner's own device: its name is kept back until the owner gives it. PARADOX_HUB: the server program for this PC. */
+    @Test fun aKeptNameIsGivenAndEverythingOpens() {
+        val hub = System.getenv("PARADOX_HUB")?.let(::File)?.takeIf { it.isFile }
+        assumeTrue(hub != null)
+        val folder = Files.createTempDirectory("kept").toFile()
+        val server = ProcessBuilder(hub!!.path, "solo", folder.path, "127.0.0.1:0").start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val to = NetAddress.of(server.inputStream.bufferedReader().readLine().removePrefix("ready ").trim())!!
+            val phone = ParadoxNetwork(scope, { null }, {}, { names }, { _, _ -> })
+            runBlocking {
+                phone.be(to, NetPlayer(ParadoxId.create("Paradox"), "FOX", false))
+                val no = withTimeout(15_000) { phone.state.first { it.trouble == NetTrouble.NAME_KEPT } }
+                assertTrue(no.why, Regex(".* Your code: [0-9a-f]{12}\\.").matches(no.why))
+                assertEquals("the cloud says why", "The cloud needs another name: @Paradox is kept back.", no.noCloud("Paradox")); assertNull(phone.shelf())
+                server.outputStream.apply { write("keep @Paradox ${no.code}\n".toByteArray()); flush() }
+                withTimeout(45_000) { phone.state.first { it.open } }
+                assertNull(phone.state.value.noCloud("Paradox"))
+                phone.shelf().let { s -> assertNotNull("the cloud is open too", s); s!!.close() }
+            }
+        } finally { scope.cancel(); server.destroyForcibly().waitFor(); folder.deleteRecursively() }
     }
 
     /** Against the real server program: PARADOX_NET="127.0.0.1:port mark". */

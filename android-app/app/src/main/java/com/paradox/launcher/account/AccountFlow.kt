@@ -22,7 +22,7 @@ data class AccountState(
     val buttons: List<AccountButton> = when (step) {
         AccountStep.NAME -> listOfNotNull(AccountButton.NAME, AccountButton.CONTINUE.takeIf { name.isNotEmpty() }, AccountButton.HAVE_FILE.takeIf { !renames })
         AccountStep.SAVE -> listOfNotNull(AccountButton.SAVE_FILE, AccountButton.TICK.takeIf { saved }, AccountButton.CONTINUE.takeIf { saved && ticked })
-        AccountStep.DONE -> listOfNotNull(AccountButton.DONE, AccountButton.FRIEND.takeIf { !renames })
+        AccountStep.DONE -> listOfNotNull(AccountButton.DONE, AccountButton.FRIEND)
     }
 }
 
@@ -55,7 +55,7 @@ class AccountFlow(private val host: AccountHost, rename: ParadoxId? = null) {
         val st = state
         if (b !in st.buttons) return
         when (b) {
-            AccountButton.NAME -> host.type(TextRequest("Pick your @name", st.name, NameRules.MAX, TextKind.NAME, "3 to 16 letters, numbers or _", check = NameRules::problem)) { t ->
+            AccountButton.NAME -> host.type(TextRequest("Pick your @name", st.name, NameRules.MAX, TextKind.NAME, "3 to 16 letters, numbers or _", check = NameRules::taking)) { t ->
                 if (t != null) to(AccountButton.CONTINUE) { it.copy(name = t, problem = "") }
             }
             AccountButton.HAVE_FILE -> host.openFile { text ->

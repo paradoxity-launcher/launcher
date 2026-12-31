@@ -2173,13 +2173,12 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val snap = runCatching { saveVault().backup(gameId, SaveVault.REASON_MANUAL, force = true) }
             val saved = snap.getOrNull()
+            refreshSaveInfo(gameId)
             showBanner(when {
                 snap.isFailure -> "Not backed up. ${Trouble.why(snap.exceptionOrNull())}"
                 saved == null -> "Nothing saved yet for this game."
-                else -> "Backed up. You find it under Earlier versions."
+                else -> saves.backedUp(gameId)
             })
-            refreshSaveInfo(gameId)
-            saves.cloud.look(gameId)
         }
     }
 

@@ -29,6 +29,7 @@ import com.paradox.launcher.social.NetTrouble
 import com.paradox.launcher.social.NetworkService
 import com.paradox.launcher.social.NoNetwork
 import com.paradox.launcher.social.ParadoxNetwork
+import com.paradox.launcher.social.Social
 import com.paradox.launcher.update.Behind
 import java.util.Base64
 import kotlinx.coroutines.CoroutineScope
@@ -131,6 +132,23 @@ class SocialTest {
         assertFalse("there is no way back from here", f.back())
     }
 
+    /** The server's own list, `names.rs`. A name it turns away must not get as far as a saved file. */
+    @Test fun aNameThatIsKeptBackIsSaidAtOnce() {
+        for (n in listOf("Paradox", "P4RADOX", "para_dox", "Paradox_Team", "parradox", "4dmin", "M0d", "he1p")) { assertNull(n, NameRules.problem(n)); assertTrue(n, NameRules.taking(n)!!.startsWith("That name is kept back")) }
+        for (n in listOf("mika", "Nova", "modest", "the_last_keeper", "supporter", "pablo")) assertNull(n, NameRules.taking(n))
+        val asked = ArrayList<TextRequest>(); val f = AccountFlow(object : AccountHost by Host() { override fun type(request: TextRequest, result: (String?) -> Unit) { asked += request } })
+        f.press(AccountButton.NAME); assertNotNull("the keyboard says it", asked.single().check("paradox"))
+        assertNull("a friend may have one", NameRules.problem("paradox"))
+    }
+
+    /** "There is no connection" isn't the reason when the network turned the player away. */
+    @Test fun theCloudNamesTheRealReason() {
+        fun says(t: NetTrouble, open: Boolean = false) = Social(open = open, trouble = t).noCloud("paradox")
+        assertEquals("The cloud needs another name: @paradox is kept back.", says(NetTrouble.NAME_KEPT))
+        for (t in listOf(NetTrouble.NAME_TAKEN, NetTrouble.NAME_REFUSED, NetTrouble.BANNED, NetTrouble.UPDATE_FIRST)) { assertNotNull(t.name, says(t)); assertNull(says(t, open = true)) }
+        for (t in listOf(NetTrouble.CONNECTING, NetTrouble.NO_CONNECTION, NetTrouble.CLOSED, NetTrouble.NO_ACCOUNT)) assertNull("waiting solves it, or somebody else says it: $t", says(t))
+    }
+
     @Test fun anotherNameNeedsAnotherFile() {
         val host = Host(); val f = AccountFlow(host)
         host.typed = "mika"; f.press(AccountButton.NAME); f.press(AccountButton.CONTINUE); f.press(AccountButton.SAVE_FILE)
@@ -144,7 +162,7 @@ class SocialTest {
         val host = Host(); val mine = ParadoxId.create("mika"); val f = AccountFlow(host, mine)
         assertEquals("mika" to listOf(AccountButton.NAME, AccountButton.CONTINUE), f.state.name to f.state.buttons)
         host.typed = "luna"; f.press(AccountButton.NAME); for (b in listOf(AccountButton.CONTINUE, AccountButton.SAVE_FILE, AccountButton.TICK, AccountButton.CONTINUE)) f.press(b)
-        assertEquals("the key stays", "luna" to mine.publicKey, host.done!!.name to host.done!!.publicKey); assertEquals(listOf(AccountButton.DONE), f.state.buttons)
+        assertEquals("the key stays", "luna" to mine.publicKey, host.done!!.name to host.done!!.publicKey); assertEquals("they wanted to play with somebody", listOf(AccountButton.DONE, AccountButton.FRIEND), f.state.buttons)
     }
 
     @Test fun comingBackWithAFile() {

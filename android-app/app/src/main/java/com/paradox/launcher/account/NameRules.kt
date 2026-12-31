@@ -2,6 +2,8 @@
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
 package com.paradox.launcher.account
 
+import com.paradox.launcher.BuildConfig
+
 /**
  * What an `@name` may be. The server checks again and is the one that counts; this is so the player
  * knows at once. Upper and lower case are the same name.
@@ -17,6 +19,16 @@ object NameRules {
         isRude(name) -> "That name is not allowed."
         else -> null
     }
+
+    /** The same for a name somebody wants for themselves. The network keeps some back, and says so only later. */
+    fun taking(name: String): String? = problem(name) ?: if (isKept(name) && !BuildConfig.OWN) "That name is kept back. Take another one." else null
+
+    /** Nobody can pose as the people behind it. The server has the same list, and its answer counts. */
+    fun isKept(name: String): Boolean = plain(name).let { p -> KEPT.any { plain(it) == p } || p.startsWith(plain("paradox")) }
+
+    private fun plain(name: String): String = single(name.lowercase().replace("_", "").map { if (it == 'l') 'i' else LOOKS_LIKE[it] ?: it }.joinToString(""))
+
+    private val KEPT = listOf("admin", "administrator", "moderator", "mod", "paradox", "official", "support", "system", "staff", "hub", "server", "help", "everyone", "nobody")
 
     /** Two names that count as the same. */
     fun same(a: String, b: String) = a.equals(b, ignoreCase = true)

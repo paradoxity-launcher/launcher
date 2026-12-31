@@ -2,6 +2,13 @@
 
 The newest version is on top. What changed in a game stands in [its own project](https://github.com/paradoxity-games).
 
+## 0.3.1
+
+- "Play together" and the cloud say what is wrong with a name the network doesn't take, and lead straight to another one. It is no new account: saves, friends and achievements stay.
+- A name that is kept back is refused while you type it, not after your ID file is saved.
+- "Back up now" puts the save on the device and in the cloud, and then says where it really is.
+- After choosing a name you can add a friend right away.
+
 ## 0.3.0
 
 **A new look**

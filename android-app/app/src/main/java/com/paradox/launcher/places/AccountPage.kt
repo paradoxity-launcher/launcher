@@ -81,7 +81,7 @@ class AccountPage(around: Around, private val flow: AccountFlow, private val fri
         val dim = LocalSkin.current.skin.colours.dim
         when (st.step) {
             AccountStep.NAME -> {
-                Words(if (st.renames) "Your account stays. You get a new file." else "Friends find you with it. No email, no password.", align = align)
+                Words(if (st.renames) "This is no new account: your saves, friends and achievements stay. You only get a new file." else "Friends find you with it. No email, no password.", align = align)
                 if (st.problem.isEmpty()) Words("If someone else has it already, you can choose another one.", ink = dim, align = align)
             }
             AccountStep.SAVE -> {
