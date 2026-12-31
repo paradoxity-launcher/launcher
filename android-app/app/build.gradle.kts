@@ -40,6 +40,9 @@ android {
         buildConfigField("String", "FEED_KEY", "\"${feedSetting("paradox.feed.key").trim()}\"")
         // A build under another name, for trying and measuring. It shows looks in the making, also as fast as the players' build. What may run stays the same.
         buildConfigField("boolean", "TRIAL", (findProperty("paradox.app.id") != null).toString())
+        // The own build of whoever makes games or the launcher: as fast as the players' one, and it also starts what nobody signed yet. Decided here,
+        // when it is built. There is no switch for it in the app. A file in it says what it is, and `paradox feed publish-apk` refuses it.
+        buildConfigField("boolean", "OWN", (findProperty("paradox.own") == "true").toString())
         // A trial copy can look into a folder of its own. So a start without any game can be seen on a device that has games.
         buildConfigField("String", "GAMES", "\"${(findProperty("paradox.games") as String?).takeIf { findProperty("paradox.app.id") != null } ?: "ParadoxGames"}\"")
         // Where "Report on GitHub" opens a pre-filled issue: https://github.com/<owner>/<repo>. Empty hides it.
@@ -111,6 +114,8 @@ android {
     val looks = file("src/looksPrivate/assets")
     val testing = gradle.startParameter.taskNames.any { "UnitTest" in it }
     if (!testing && findProperty("paradox.looks") != "false" && looks.resolve("looks/index.json").isFile) sourceSets["main"].assets.srcDir(looks)
+
+    if (findProperty("paradox.own") == "true") sourceSets["main"].assets.srcDir(file("src/own/assets"))
 
     // Tests in the package `look` draw the real screens on this computer, without a phone, and check them.
     // They want more memory, and the first time a download of about 200 MB.

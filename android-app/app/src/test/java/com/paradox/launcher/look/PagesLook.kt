@@ -52,14 +52,16 @@ import org.robolectric.annotation.GraphicsMode
 abstract class PagesLookBase {
     @get:Rule val temp = TemporaryFolder()
     protected val sample = File("../../tools/skin/samples/lighthouse")
-    protected val dressed by lazy { requireNotNull(SkinFolder(File(temp.root, "letters"), requireNotNull(ResourcesCompat.getFont(RuntimeEnvironment.getApplication(), R.font.archivo_regular))).read("lighthouse", sample)) }
+    protected val dressed by lazy { requireNotNull(SkinFolder(File(temp.root, "letters"), requireNotNull(ResourcesCompat.getFont(RuntimeEnvironment.getApplication(), R.font.archivo_regular))).read("lighthouse", Studio.sample)) }
     protected val heard = ArrayList<String>()
     protected val went = ArrayList<Place>()
     protected var closed = 0
 
     private val feel = Feel(object : Speaker { override fun say(sound: String, left: Float, right: Float) { heard += sound }; override fun tick(how: Tick) {} })
     protected val lists = SheetController(feel, Layers()) { 1_000_000 }
-    protected fun around(look: Look = Look.HOUSE, over: Boolean = false, soft: String? = null): Around {
+    /** What a page wears that nobody said anything about. */
+    protected val plain: Look get() = if (Studio.worn != null) dressed else Look.HOUSE
+    protected fun around(look: Look = plain, over: Boolean = false, soft: String? = null): Around {
         val picture = soft?.let { Soft.of(BitmapFactory.decodeFile(File(sample, it).path), 160, 1).asImageBitmap() }
         return Around(feel, lists, { went += it }, { closed++ }, { look }, { picture }, over)
     }

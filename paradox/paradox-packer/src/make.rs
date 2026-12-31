@@ -75,17 +75,27 @@ pub fn make(recipe: &Recipe, stage: &Path, copy: &Path, credits: Option<&Path>, 
         return Err(format!("{} files are neither ours nor in the copy, such as:\n  {}", lost.len(), lost.iter().take(30).cloned().collect::<Vec<_>>().join("\n  ")));
     }
     needs.contents = recipe.contents.clone();
-    if let Some(c) = &mut needs.contents {
-        ours.retain(|(p, _)| *p != c.path);
+    let mut own = Vec::new();
+    if let Some(c) = &needs.contents {
+        ours.retain(|(p, _)| *p != c.path && *p != c.own);
         for (path, file) in ours.iter().filter(|(p, _)| c.under.iter().any(|u| p.starts_with(u.as_str()))) {
             let b = std::fs::read(file).map_err(say(file))?;
-            c.with.push(Listed { path: path.clone(), size: b.len() as u64, blake3: blake3::hash(&b).to_hex().to_string() });
+            own.push(Listed { path: path.clone(), size: b.len() as u64, blake3: blake3::hash(&b).to_hex().to_string() });
+        }
+        if c.own.is_empty() && !own.is_empty() {
+            return Err("\"contents\" in the recipe doesn't say where the list of our own files goes (\"own\")".into());
         }
     }
     for (path, file) in &ours {
         let to = out.join(path);
         std::fs::create_dir_all(to.parent().unwrap_or(out)).map_err(say(&to))?;
         std::fs::copy(file, &to).map_err(say(file))?;
+    }
+    // Not in needs.json: that one stays the same as long as the game does, and with it every copy that players have made.
+    if let Some(c) = needs.contents.as_ref().filter(|c| !c.own.is_empty()) {
+        let to = out.join(&c.own);
+        std::fs::create_dir_all(to.parent().unwrap_or(out)).map_err(say(&to))?;
+        std::fs::write(&to, serde_json::to_vec(&own).map_err(|e| e.to_string())?).map_err(say(&to))?;
     }
     let list = serde_json::to_vec(&needs).map_err(|e| e.to_string())?;
     std::fs::write(out.join("needs.json"), &list).map_err(say(out))?;
@@ -133,5 +143,26 @@ mod tests {
         all.sort();
         assert_eq!(all, ["credits/list.json", "lib/game.so", "needs.json", "port.json"]);
         assert!(std::fs::read_to_string(out.join("port.json")).unwrap().contains("credits"));
+    }
+
+    /// A new version of our part leaves the list alone, and with it every copy that players have made.
+    #[test]
+    fn our_own_files_stand_in_a_list_of_their_own() {
+        let work = tempfile::tempdir().unwrap();
+        let write = |p: &str, b: &[u8]| { let p = work.path().join(p); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, b).unwrap() };
+        for (p, b) in [("stage/port.json", &br#"{"id":"craft","title":"Craft"}"#[..]), ("stage/instance/mods/a.jar", b"aaa"), ("stage/port/all.json", b"[]"), ("copy/Instances/Craft/mods/a.jar", b"aaa")] { write(p, b); }
+        let recipe: Recipe = serde_json::from_str(r#"{"game":"craft","title":"Craft 1","ours":["port.json","port/","instance/mods/ours.jar"],
+            "from":[{"to":"instance/","folder":"instance","at":""}],"contents":{"path":"port/all.json","own":"port/ours.json","under":["instance/"]}}"#).unwrap();
+        let once = |text: &[u8], name: &str| {
+            write("stage/instance/mods/ours.jar", text);
+            let out = work.path().join(name);
+            make(&recipe, &work.path().join("stage"), &work.path().join("copy"), None, &out).unwrap();
+            let own: Vec<Listed> = serde_json::from_slice(&std::fs::read(out.join("port/ours.json")).unwrap()).unwrap();
+            assert!(!out.join("port/all.json").exists(), "that one is made from the player's copy");
+            (std::fs::read(out.join("needs.json")).unwrap(), own)
+        };
+        let (one, two) = (once(b"one", "1"), once(b"newer", "2"));
+        assert_eq!(one.0, two.0);
+        assert_eq!((one.1.len(), one.1[0].path.as_str(), one.1[0].size, two.1[0].size), (1, "instance/mods/ours.jar", 3, 5));
     }
 }

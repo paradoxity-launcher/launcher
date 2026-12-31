@@ -69,7 +69,7 @@ class PeopleLook : PagesLookBase() {
         override fun blocked() {}
         override fun goals(id: String) {}
     }
-    private fun people(folk: Folk, me: PlayerProfile, about: Boolean = false, look: Look = Look.HOUSE): PeoplePage {
+    private fun people(folk: Folk, me: PlayerProfile, about: Boolean = false, look: Look = plain): PeoplePage {
         val st = ParadoxUiState(allGames = sampleGames, profile = me, social = folk.social, updates = UpdatesState(catalog = Catalog(1, emptyList(), emptyList(), network = NetAddress("127.0.0.1", 1, "ab".repeat(32)))))
         return PeoplePage(around(look), folk, { me }, { youNumbers(st, st.allGames) }, about) { youRows(st, st.allGames, false, { "Achievements" }, you) }
     }
@@ -170,7 +170,7 @@ class PeopleLook : PagesLookBase() {
             fun press(words: String) = shown.words(words).let { (x, y) -> shown.tap(x, y); shown.play(200) }
             see("1"); press("I already have an ID file"); see("1_wrong")
             host.typed = wide; press("Type a name"); see("1_named"); press("Continue"); see("2")
-            assertFalse("the way on isn't there yet", shown.said("Continue")); press("Save the file"); see("2_saved"); press("I saved it and made a backup"); see("2_ticked")
+            assertFalse("the way on isn't there yet", shown.said("Continue")); press("Save the file"); see("2_saved"); press("I have a backup"); see("2_ticked")
             assertTrue(page.back()); shown.play(200); assertTrue("one step back, nothing is lost", shown.said("Pick your @name")); press("Continue"); press("Continue"); see("3")
             closed = 0; press("Add a friend"); assertEquals("the page is over, and the next one opens", 1 to 1, closed to friend)
         }

@@ -105,9 +105,9 @@ class HomePagesTest {
     @Test fun theRow() {
         fun g(id: String, title: String, at: Long = 0, away: Boolean = false) = game.copy(id = id, title = title, lastPlayedEpochMs = at, remote = away)
         val all = listOf(g("a", "Zebra"), g("b", "apple"), g("c", "Old", 10), g("d", "New", 20), g("e", "Never chosen", away = true), g("f", "On its way", away = true))
-        assertEquals(listOf("d", "c", "b", "f", "a", HomePage.OWN), HomePages.of(ParadoxUiState(allGames = all, updates = UpdatesState(running = "f"))).map { it.id })
+        assertEquals("the player's own first, then what the games list has besides", listOf("d", "c", "b", "f", "a", "e", HomePage.OWN), HomePages.of(ParadoxUiState(allGames = all, updates = UpdatesState(running = "f"))).map { it.id })
         val broken = listOf(g("x", "A changed copy").copy(refusal = "this pack was changed"), g("y", "Its data only").copy(entryLib = "", entrySymbol = ""), g("z", "It ran yesterday", 5).copy(refusal = "this pack was changed"))
-        assertEquals("what can't be played is never the first thing somebody sees", listOf("d", "c", "z", "b", "a", "x", "y", HomePage.OWN), HomePages.of(ParadoxUiState(allGames = broken + all)).map { it.id })
+        assertEquals("what can't be played is never the first thing somebody sees", listOf("d", "c", "z", "b", "a", "x", "y", "e", "f", HomePage.OWN), HomePages.of(ParadoxUiState(allGames = broken + all)).map { it.id })
     }
 
     @Test fun aGameWithItsOwnLookIsTheBetterFirstSight() {
@@ -133,7 +133,29 @@ class HomePagesTest {
         val offered = HomePages.of(first.copy(allGames = listOf(g("tower", "The Tower"))))
         assertEquals("the games list has one of them", "Download, 412 MB | Options", offered[0].says()); assertTrue(offered[0].dressed && offered[0].here); assertFalse(offered[1].here)
         assertEquals("one game is enough", listOf("g", HomePage.OWN), HomePages.of(first.copy(allGames = listOf(game))).map { it.id })
-        assertEquals("on its way is enough", listOf("ship", HomePage.OWN), HomePages.of(first.copy(allGames = listOf(g("ship", "The Ship")), updates = UpdatesState(running = "ship"))).map { it.id })
+        assertEquals("one on its way isn't here yet", listOf("ship", "tower", HomePage.OWN), HomePages.of(first.copy(allGames = listOf(g("ship", "The Ship")), updates = UpdatesState(running = "ship"))).map { it.id })
+    }
+
+    /** Worlds too big for the cloud: no cloud on the page, and the small copies on the device go on. */
+    @Test fun oneThatNeverGoesToTheCloud() {
+        val small = game.copy(cloud = """{"folder":"instance/cloud","each":"worlds","card":"world.json","off":true}""")
+        assertTrue(small.cloudOff); assertEquals("instance/cloud", small.cloudIn?.folder)
+        assertTrue(HomePages.of(ParadoxUiState(allGames = listOf(small))).first().buttons.none { it.cloud != null })
+        assertTrue(game.copy(cloud = "off").cloudOff); assertFalse(game.copy(cloud = "instance/cloud").cloudOff); assertFalse(game.cloudOff)
+        assertFalse(game.copy(cloud = """{"folder":"instance/cloud"}""").cloudOff)
+    }
+
+    /** A game that is only announced has a page like the others, stands behind them, and there is nothing to press on it. */
+    @Test fun oneThatComesSoon() {
+        val soon = remote.copy(id = "soon", title = "Aardvark", soon = true, synopsis = "")
+        val st = ParadoxUiState(allGames = listOf(soon, remote.copy(id = "away", title = "Zebra"), game))
+        val pages = HomePages.of(st)
+        assertEquals(listOf("g", "away", "soon", HomePage.OWN), pages.map { it.id })
+        assertEquals("Coming soon", pages[2].says()); assertEquals("We are still working on it. It shows up here by itself.", pages[2].reason())
+        assertFalse(pages[2].here); assertEquals("All games, 1 | Friends | Add a game | Settings", pages.last().says())
+        assertEquals("its own words go first", "Three days.", HomePages.of(ParadoxUiState(allGames = listOf(soon.copy(synopsis = "Three days."))))[0].reason())
+        val many = (1..9).map { remote.copy(id = "g$it", title = "Game $it") }
+        assertEquals("the row stays short", 6 + 1, HomePages.of(ParadoxUiState(allGames = many)).size)
     }
 
     @Test fun theLaunchersOwnPage() {

@@ -101,7 +101,7 @@ class AccountPage(around: Around, private val flow: AccountFlow, private val fri
             AccountButton.CONTINUE -> "Continue" to ""
             AccountButton.HAVE_FILE -> "I already have an ID file" to ""
             AccountButton.SAVE_FILE -> if (st.saved) "Save another copy" to "Saved" else "Save the file" to ""
-            AccountButton.TICK -> "I saved it and made a backup" to if (st.ticked) "Yes" else "No"
+            AccountButton.TICK -> "I have a backup" to if (st.ticked) "Yes" else "No"
             AccountButton.DONE -> "Done" to ""
             AccountButton.FRIEND -> "Add a friend" to ""
         }

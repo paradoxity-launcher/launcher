@@ -45,6 +45,7 @@ import com.paradox.launcher.settings.Tuned
 import com.paradox.launcher.settings.tuningSections
 import com.paradox.launcher.sheet.SheetController
 import com.paradox.launcher.shell.Said
+import com.paradox.launcher.skin.SignNames
 import com.paradox.launcher.social.Being
 import com.paradox.launcher.social.GameRef
 import com.paradox.launcher.social.Invite
@@ -416,6 +417,20 @@ class GameMenuTest {
         assertEquals("ZL", n(0x10000, ButtonGlyphStyle.NINTENDO))
         assertEquals("Up", n(1, ButtonGlyphStyle.XBOX)); assertEquals("D-pad", n(12, ButtonGlyphStyle.XBOX)); assertEquals("", n(0x400, ButtonGlyphStyle.XBOX))
         assertEquals("", n(0, ButtonGlyphStyle.XBOX)); assertNull(GameButtons.directions(0x1001))
+    }
+
+    /** The signs a game gets for its own texts are those of its look: every button has one, and what the launcher swapped is swapped here too. */
+    @Test fun aGameGetsTheSignsOfItsLook() {
+        fun s(bits: Int, s: ButtonGlyphStyle = ButtonGlyphStyle.XBOX, swapped: Boolean = false, shapes: Boolean = false) = GameButtons.sign(bits, s, swapped, shapes)
+        assertEquals("x_BOTTOM", s(0x1000)); assertEquals("n_RIGHT", s(0x1000, ButtonGlyphStyle.NINTENDO, swapped = true)); assertEquals("n_BOTTOM", s(0x1000, ButtonGlyphStyle.NINTENDO))
+        assertEquals("p_R2", s(0x20000, ButtonGlyphStyle.PLAYSTATION)); assertEquals("x_R3", s(0x80))
+        assertEquals(listOf("UP", "DOWN", "LEFT", "RIGHT", "CROSS", "SIDE", "UPDOWN"), listOf(1, 2, 4, 8, 15, 12, 3).map { s(it) })
+        assertEquals("n_START", s(0x10, ButtonGlyphStyle.NINTENDO)); assertEquals("what is printed on it", "START_SHAPE", s(0x10, ButtonGlyphStyle.NINTENDO, shapes = true))
+        assertEquals("SELECT_SHAPE", s(0x20, shapes = true)); assertEquals("only those two", "x_L1", s(0x100, shapes = true))
+        assertNull("two directions at once", s(5)); assertNull(s(0)); assertNull(s(0x400))
+        val made = SignNames.all + SignNames.more
+        for (style in ButtonGlyphStyle.entries) for (shapes in listOf(false, true)) for (bits in listOf(1, 2, 4, 8, 15, 0x10, 0x20, 0x40, 0x80, 0x100, 0x200, 0x1000, 0x2000, 0x4000, 0x8000, 0x10000, 0x20000))
+            assertTrue("$style $bits", s(bits, style, shapes = shapes) in made)
     }
 
     @Test fun whatAGameAsksForIsMadeSafe() {

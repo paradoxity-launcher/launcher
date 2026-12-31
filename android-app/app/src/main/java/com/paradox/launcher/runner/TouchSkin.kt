@@ -32,9 +32,12 @@ internal class TouchSkin(
     private val sheet: ImageBitmap,
     private val pictures: Map<String, IntArray>,
     private val scale: Float,
-    private val margin: Float
+    private val margin: Float,
+    /** The ones whose corners are empty: a finger there is beside the button. */
+    private val round: Set<String> = emptySet()
 ) {
     fun has(name: String): Boolean = name in pictures
+    fun round(name: String): Boolean = name in round
 
     /** The first of `<shape>_<action>`, `<shape>` the skin has. */
     fun resolve(shape: String, action: String?): String? =
@@ -72,9 +75,17 @@ internal class TouchSkin(
                         r[0] + r[2] <= bitmap.width && r[1] + r[3] <= bitmap.height
                     if (inside) k to r else null
                 }.toMap()
-                if (map.isEmpty()) null
-                else TouchSkin(bitmap.asImageBitmap(), map, o.optDouble("scale", 1.0).toFloat().coerceAtLeast(0.1f),
-                    o.optDouble("margin", 0.0).toFloat().coerceAtLeast(0f))
+                if (map.isEmpty()) return null
+                val scale = o.optDouble("scale", 1.0).toFloat().coerceAtLeast(0.1f)
+                val margin = o.optDouble("margin", 0.0).toFloat().coerceAtLeast(0f)
+                // A tenth of the box in from its corners: in a round picture nothing is there, or only the edge of a glow.
+                val round = map.filterValues { r ->
+                    val m = margin * scale
+                    val d = m + minOf(r[2] - 2 * m, r[3] - 2 * m) * 0.1f
+                    d * 2 < minOf(r[2], r[3]) && listOf(d to d, r[2] - 1 - d to d, d to r[3] - 1 - d, r[2] - 1 - d to r[3] - 1 - d)
+                        .all { (x, y) -> bitmap.getPixel(r[0] + x.toInt(), r[1] + y.toInt()) ushr 24 < 64 }
+                }.keys
+                TouchSkin(bitmap.asImageBitmap(), map, scale, margin, round)
             }.onFailure { Log.w("TouchSkin", "pad pictures not loaded: ${it.message}") }.getOrNull()
         }
     }

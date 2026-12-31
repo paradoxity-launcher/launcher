@@ -47,9 +47,10 @@ internal object Leaving {
         SheetRow("there", "Go on from there", "It starts again here with that save.") { there() },
         SheetRow("stay", "Stay here", "When you leave, you choose which save counts.", stays = true) { stay() })
 
-    /** Before the first picture. [host]: whose game it is, when it is a visit. */
-    fun stop(host: String?, stay: () -> Unit, stop: () -> Unit) = ask(
-        if (host == null) "Stop loading?" else "Stop joining?", if (host == null) "You have not played yet, so nothing is lost." else "@$host plays on. You can join again.",
+    /** While something loads. [host]: whose game it is, when it is a visit. [began]: somebody has already played. */
+    fun stop(host: String?, began: Boolean, stay: () -> Unit, stop: () -> Unit) = ask(
+        if (host == null) "Stop loading?" else "Stop joining?",
+        if (host != null) "@$host plays on. You can join again." else if (began) "The game closes. What you saved in it stays." else "You have not played yet, so nothing is lost.",
         SheetRow("stay", if (host == null) "Keep loading" else "Keep joining", stays = true) { stay() }, SheetRow("stop", "Stop") { stop() })
 
     fun failed(game: String, why: String, back: () -> Unit, copy: () -> Unit) = ask("$game could not start", why,

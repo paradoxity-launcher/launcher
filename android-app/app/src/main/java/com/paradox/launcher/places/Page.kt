@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -122,8 +123,8 @@ abstract class Page(protected val around: Around) : Place {
     protected open fun moved() {}
     /** There is a text at the right side. */
     protected open val explains: Boolean get() = true
-    /** The picture a skin has for this kind of page. Null: this page belongs to the launcher. */
-    protected open val wall: ((PageArt) -> String?)? get() = null
+    /** The picture a look has for this kind of page. */
+    protected open val wall: (PageArt) -> String? get() = PageArt::settings
 
     /** What stands at the upper right. */
     @Composable protected open fun RowScope.Sum() {}
@@ -238,17 +239,7 @@ abstract class Page(protected val around: Around) : Place {
             if (a == 0f) return@drawBehind
             val which = page.wall
             if (page.around.over) return@drawBehind drawRect(Color.Black, alpha = 0.74f * a)
-            if (which == null || look.id == HouseSkin.ID && page.around.soft() == null) return@drawBehind drawRect(room, alpha = a)
-            val art = look.skin.pages
-            val own = look.picture(which(art))
-            drawRect(look.skin.colours.floor, alpha = a)
-            if (own != null) covering(own, size.toRect(), alpha = a) else page.around.soft()?.let { covering(it, size.toRect(), alpha = a) }
-            val shade = art.shade ?: if (own == null) House.shadeSoft else null
-            shade?.let { drawRect(it, alpha = a) }
-            val low = 150 * density
-            val floor = look.skin.colours.floor
-            drawRect(Brush.verticalGradient(0f to floor.copy(alpha = 0f), 0.6f to floor.copy(alpha = 0.72f), 1f to floor.copy(alpha = 0.85f), startY = size.height - low, endY = size.height),
-                Offset(0f, size.height - low), Size(size.width, low), alpha = a)
+            wall(look, look.picture(which(look.skin.pages)), page.around.soft(), room, a)
         }
     }
 
@@ -338,4 +329,17 @@ internal fun Follow(grid: LazyGridState, at: Int, middle: Boolean = false) {
         val by = to() ?: run { grid.scrollToItem(at); to() } ?: return@LaunchedEffect
         if (by != 0f) if (first || calm) grid.scrollBy(by) else grid.animateScrollBy(by, tween(200, easing = Arrive))
     }
+}
+
+/** The wall of a page: the picture the look has for it ([own]), else the game's title picture ([soft]), darker, and a dark ground for the line with the buttons. Neither: only [room]. */
+internal fun DrawScope.wall(look: Look, own: ImageBitmap?, soft: ImageBitmap?, room: Color, a: Float = 1f) {
+    if (look.id == HouseSkin.ID && soft == null) return drawRect(room, alpha = a)
+    val art = look.skin.pages
+    val floor = look.skin.colours.floor
+    drawRect(floor, alpha = a)
+    (own ?: soft)?.let { covering(it, size.toRect(), alpha = a) }
+    (art.shade ?: if (own == null) House.shadeSoft else null)?.let { drawRect(it, alpha = a) }
+    val low = 150 * density
+    drawRect(Brush.verticalGradient(0f to floor.copy(alpha = 0f), 0.6f to floor.copy(alpha = 0.72f), 1f to floor.copy(alpha = 0.85f), startY = size.height - low, endY = size.height),
+        Offset(0f, size.height - low), Size(size.width, low), alpha = a)
 }

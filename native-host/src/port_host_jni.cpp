@@ -187,6 +187,7 @@ static jmethodID on_setting = nullptr;         // static void onSettingReported(
 static jmethodID on_button_icon = nullptr;     // static int[] onButtonIcon(int, int): the width, then ARGB
 static jmethodID on_button_name = nullptr;     // static String onButtonName(int)
 static jmethodID on_net_report = nullptr;      // static void onNetReport(String)
+static jmethodID on_loading = nullptr;         // static void onLoading(boolean, int, String)
 
 // Java's own UTF-8 is not the real one (emoji differ), so texts go over as UTF-16.
 static jstring to_java(JNIEnv* env, const std::string& s) {
@@ -446,6 +447,27 @@ static size_t sdk_net_poll(int32_t link, uint8_t* out, size_t cap) {
 
 static void sdk_net_report(const char* json) {
     if (json) with_java(on_net_report, [&](JNIEnv* env) { env->CallStaticVoidMethod(bridge_class, on_net_report, to_java(env, json)); });
+}
+
+// ---- Long loads (SDK v9) ----
+
+static std::mutex loading_mutex;
+static bool loading_now = false;
+static int32_t loading_part = -1;
+static std::string loading_words;
+
+static void sdk_report_loading(int32_t loading, int32_t part, const char* words) {
+    const bool now = loading != 0;
+    part = !now || part < 0 ? -1 : part > 1000 ? 1000 : part;
+    std::string line = now && words ? words : "";
+    {
+        std::lock_guard lock(loading_mutex);
+        if (now == loading_now && part == loading_part && line == loading_words) return;
+        loading_now = now; loading_part = part; loading_words = line;
+    }
+    with_java(on_loading, [&](JNIEnv* env) {
+        env->CallStaticVoidMethod(bridge_class, on_loading, static_cast<jboolean>(now), static_cast<jint>(part), to_java(env, line));
+    });
 }
 
 // ---- Gamepads ----
@@ -869,6 +891,12 @@ static jstring native_mount_and_prepare(
     host_api.net_report = sdk_net_report;
     // SDK v8: the fingers on the open screen.
     host_api.next_touch = sdk_next_touch;
+    // SDK v9: the launcher's picture over long loads. A new launch has said nothing yet.
+    host_api.report_loading = sdk_report_loading;
+    {
+        std::lock_guard lock(loading_mutex);
+        loading_now = false; loading_part = -1; loading_words.clear();
+    }
     open_touches.clear();
     {
         std::lock_guard lock(text_mutex);
@@ -1222,6 +1250,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
                 on_button_icon = find("onButtonIcon", "(II)[I");
                 on_button_name = find("onButtonName", "(I)Ljava/lang/String;");
                 on_net_report = find("onNetReport", "(Ljava/lang/String;)V");
+                on_loading = find("onLoading", "(ZILjava/lang/String;)V");
             } else {
                 env->ExceptionClear();
             }

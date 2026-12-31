@@ -70,7 +70,7 @@ abstract class CoverPage(around: Around) : Page(around) {
             items(tiles.size, key = { tiles.getOrNull(it)?.id ?: it }) { i ->
                 val t = tiles.getOrNull(i) ?: return@items
                 Box(Modifier.fillMaxWidth(), Alignment.BottomCenter) {
-                    Cover(rememberArtBitmap(t.cover, dots), t.title, t.word, chosen(i), { tap(i) }, Modifier.semantics { contentDescription = t.title }, t.pale, t.part, { choose(i); held(t) }, cell, high)
+                    Cover(rememberArtBitmap(t.cover, dots), t.title, t.word, chosen(i), { tap(i) }, Modifier.semantics { contentDescription = t.title }, t.pale, t.part, { choose(i); held(t) }, cell, high, t.scene)
                 }
             }
             plus?.let { words -> item(key = "+") { Box(Modifier.fillMaxWidth(), Alignment.BottomCenter) { PlusCover(words, chosen(tiles.size), { tap(tiles.size) }, high = high) } } }
@@ -82,7 +82,9 @@ abstract class CoverPage(around: Around) : Page(around) {
         val t = tile(at) ?: return Beside()
         Words(t.title, letter = Letter.HEAD)
         if (t.says.isNotEmpty()) Words(t.says, Modifier.weight(1f, fill = false))
-        for (line in t.more) Words(line, ink = LocalSkin.current.skin.colours.dim)
+        // On a low screen every fact as a paragraph of its own leaves no room for the sentence over them.
+        val dim = LocalSkin.current.skin.colours.dim
+        if (units.short) { if (t.more.isNotEmpty()) Words(t.more.joinToString("\n"), ink = dim) } else for (line in t.more) Words(line, ink = dim)
     }
     /** What is said beside the plus. */
     @Composable protected open fun ColumnScope.Beside() {}
@@ -115,7 +117,7 @@ class LibraryPage(around: Around, private val work: ShelfWork, private val start
     override val title get() = "All games"
     override val tiles get() = work.tiles
     override val first get() = tiles.indexOfFirst { it.id == start }.coerceAtLeast(0)
-    override val plus get() = "Add a game".takeIf { work.filter == LibraryFilter.ALL && work.search.isBlank() }
+    override val plus get() = "Add".takeIf { work.filter == LibraryFilter.ALL && work.search.isBlank() }
     private val searched get() = work.search.isNotBlank()
 
     override val nothing: Empty?
@@ -128,7 +130,8 @@ class LibraryPage(around: Around, private val work: ShelfWork, private val start
         }
 
     override fun pressed(tile: Tile) { feel.ok(); work.go(tile.id) }
-    override fun held(tile: Tile) = work.options(tile.id)
+    /** For a game that is only announced there is nothing to choose. */
+    override fun held(tile: Tile) { if (tile.word != Shelf.SOON) work.options(tile.id) }
     override fun added() { feel.ok(); work.add() }
     override fun more(i: Int): Boolean { if (work.games == 0) return false; work.sorting(); return true }
     /** A search ends before the page does. */
@@ -136,7 +139,7 @@ class LibraryPage(around: Around, private val work: ShelfWork, private val start
 
     override val hints: List<Hint> get() {
         val t = tile(at)
-        return listOfNotNull(if (work.games > 0) Hint(Act.MORE, "Sort and search") else null, if (t != null) Hint(Act.OPTIONS, "Options") else null,
+        return listOfNotNull(if (work.games > 0) Hint(Act.MORE, "Sort and search") else null, if (t != null && t.word != Shelf.SOON) Hint(Act.OPTIONS, "Options") else null,
             Hint(Act.YES, t?.verb ?: "Choose"), Hint(Act.BACK, if (searched) "Show all" else "Back"))
     }
 

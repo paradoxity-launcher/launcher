@@ -22,7 +22,7 @@ object SkinReader {
         return house.copy(
             id = id,
             word = Word.entries.firstOrNull { it.key == o.optString("word") } ?: house.word,
-            pixel = o.optBoolean("pixel"),
+            pixel = o.optBoolean("pixel") && !o.optBoolean("partial"),
             colours = o.part("colours", house.colours) { colours(it, house.colours) },
             letters = o.part("letters", house.letters, ::letters),
             home = o.part("home", house.home, ::home),
@@ -44,10 +44,11 @@ object SkinReader {
                 GoalSheet(p.need("file"), p.count("columns", 1), p.count("rows", 1), p.optInt("states", 1).coerceIn(1, 3), p.number("room") ?: 0f,
                     p.optJSONArray("full")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() }.orEmpty())
             },
-            signs = o.part("signs", null, ::signs),
+            signs = o.part("signs", null) { signs(it, dots = o.optBoolean("pixel")) },
             sounds = o.part("sounds", emptyMap()) { p -> p.keys().asSequence().mapNotNull { k -> p.file(k)?.let { k to it } }.toMap() },
             counter = o.optString("counter").takeIf { it == "left" || it == "right" },
-            square = o.part("square", null, ::pieces)
+            square = o.part("square", null, ::pieces),
+            partial = o.optBoolean("partial")
         )
     }
 
@@ -92,12 +93,12 @@ object SkinReader {
         turn = p.optJSONObject("turn")?.let { Turn(it.need("file"), it.number("size") ?: 300f, it.optInt("steps", 0).coerceAtLeast(0), (it.number("seconds") ?: 1f).coerceAtLeast(0.2f)) },
         bar = p.piece("bar"), flash = p.tone("flash"))
 
-    private fun signs(p: JSONObject): SignSheet {
+    private fun signs(p: JSONObject, dots: Boolean): SignSheet {
         val at = p.getJSONObject("at")
         val boxes = at.keys().asSequence().associateWith { k -> at.getJSONArray(k).let { SignBox(it.getInt(0), it.getInt(1), it.getInt(2)) } }
         // A set is whole, or all of it is the house's. Never two styles beside each other.
         require(SignNames.all.all { it in boxes })
-        return SignSheet(p.need("file"), p.count("high", 1), boxes)
+        return SignSheet(p.need("file"), p.count("high", 1), boxes, dots)
     }
 
     private fun JSONObject.piece(name: String): Piece? = optJSONObject(name)?.let(::piece)

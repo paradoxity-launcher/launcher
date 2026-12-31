@@ -21,6 +21,8 @@ interface GameActions {
     fun waiting(g: GameEntry): Long?
     fun loading(g: GameEntry): Boolean
     fun savesText(g: GameEntry): String
+    /** So many things of other people the game itself is made of. They are part of it and can't be turned off. 0: their list wasn't read yet. Null: it is made of none. */
+    fun madeOf(g: GameEntry): Int?
     fun hasOwnArt(g: GameEntry): Boolean
     fun usesOwnArt(g: GameEntry, slot: ArtSlot): Boolean
 
@@ -54,7 +56,7 @@ interface GameActions {
  * settings are part of the list, because they can't be seen behind it.
  */
 fun moreSheet(id: String, a: GameActions, cover: Boolean = false): Sheet? {
-    val g = a.game(id) ?: return null
+    val g = a.game(id)?.takeIf { !it.soon } ?: return null
     val first = a.first(g)
     val ready = first.what == HomeDo.PLAY
     val here = !g.remote
@@ -68,7 +70,9 @@ fun moreSheet(id: String, a: GameActions, cover: Boolean = false): Sheet? {
         else if (size != null) add(SheetRow("update", "Update", "Only what changed. Your saves stay.", formatByteSize(size)) { a.update(g) })
         if (size != null) add(SheetRow("news", "What is new", "Everything that changed since your version.") { a.openNews(g) })
         if (a.versions(g).size > 1) add(SheetRow("version", "Version", "All of them stay installed.", g.variant.ifBlank { g.version }, stays = true) { a.open { versionSheet(id, a) } })
-        if (ready) add(SheetRow("mods", "Mods", "Turn them off to play the game as it came.", if (g.activeMods.isEmpty()) "None on" else "${g.activeMods.size} on") { a.openMods(g) })
+        val made = a.madeOf(g)
+        if (ready && made != null) add(SheetRow("mods", "Mods", "What this game is made of, and by whom.", if (made > 0) "$made inside" else "") { a.openMods(g) })
+        else if (ready) add(SheetRow("mods", "Mods", "Turn them off to play the game as it came.", if (g.activeMods.isEmpty()) "None on" else "${g.activeMods.size} on") { a.openMods(g) })
         if (here) add(SheetRow("saves", "Saves", "Back up, go back to an earlier version, or save to a file.", a.savesText(g), stays = true) { a.openSaves(g) })
         if (a.links(g).isNotEmpty()) add(SheetRow("links", "Links", "Pages about this game.", stays = true) { a.open { linkSheet(id, a) } })
         if (here) add(SheetRow("art", "Change picture", "Background, cover and logo.", if (a.hasOwnArt(g)) "Yours" else "", stays = true) { a.open { artSheet(id, a) } })

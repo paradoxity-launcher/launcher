@@ -59,6 +59,18 @@ class ShelfTest {
         assertTrue(Shelf.catalog(st, listOf(away.copy(requiresDisc = "x")), emptyList()).single().more.last().contains("disc"))
     }
 
+    /** Only announced: it says so, stands behind the others, and there is nothing to load. */
+    @Test fun oneThatComesSoon() {
+        val soon = away("soon").copy(soon = true, synopsis = "")
+        val st = ParadoxUiState(allGames = listOf(soon, away("zoo"), g("here")))
+        val tiles = Shelf.catalog(st, st.allGames, HomePages.inRow(st.allGames, st.updates))
+        assertEquals("the announced one stands at the end", listOf("zoo", "soon"), tiles.map { it.id })
+        val t = tiles.last()
+        assertEquals("Coming soon", t.word); assertTrue(t.pale); assertEquals("We are still working on it. It shows up here by itself.", t.says); assertEquals(emptyList<String>(), t.more)
+        assertEquals("it isn't missing", 1, Shelf.missing(tiles))
+        assertEquals("only what is on this device", listOf("here"), library(st.allGames).map { it.id })
+    }
+
     /** Another version of the same game is that game. */
     @Test fun oneGameWithTwoVersions() {
         val a = g("a").copy(group = "one"); val b = away("b").copy(group = "one")

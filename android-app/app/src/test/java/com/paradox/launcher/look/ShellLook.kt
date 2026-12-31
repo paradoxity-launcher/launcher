@@ -9,10 +9,15 @@ import android.view.KeyEvent.KEYCODE_7
 import android.view.KeyEvent.KEYCODE_BUTTON_B
 import android.view.KeyEvent.KEYCODE_DPAD_RIGHT
 import android.view.KeyEvent.KEYCODE_NUMPAD_5
+import com.paradox.launcher.TestPacks
 import com.paradox.launcher.account.PlayerProfile
+import com.paradox.launcher.bring.BringDesk
+import com.paradox.launcher.bring.Bringer
+import com.paradox.launcher.bring.Source
 import com.paradox.launcher.data.ProfileStore
 import com.paradox.launcher.driver.DriverManager
 import com.paradox.launcher.hardware.DeviceTier
+import com.paradox.launcher.home.HomeDo
 import com.paradox.launcher.model.ButtonGlyphStyle
 import com.paradox.launcher.model.ConfirmButton
 import com.paradox.launcher.model.GameEntry
@@ -31,19 +36,15 @@ import com.paradox.launcher.social.Invite
 import com.paradox.launcher.update.FeedClient
 import com.paradox.launcher.update.GameUpdate
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import com.paradox.launcher.TestPacks
-import com.paradox.launcher.bring.BringDesk
-import com.paradox.launcher.bring.Bringer
-import com.paradox.launcher.bring.Source
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.CoroutineScope
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.shadows.ShadowMediaPlayer
@@ -52,7 +53,7 @@ import org.robolectric.shadows.ShadowMediaPlayer
 abstract class ShellLookBase : HomeLookBase() {
     /** [games]: what the test makes of them before the launcher sees them. */
     protected fun app(screen: Screen, games: (List<GameEntry>) -> List<GameEntry> = { it }): Studio.App {
-        sample.copyRecursively(File(RuntimeEnvironment.getApplication().filesDir, "skins/lighthouse/dev"), true)
+        Studio.sample.copyRecursively(File(RuntimeEnvironment.getApplication().filesDir, "skins/lighthouse/dev"), true)
         val a = Studio.app(screen) { putBoolean("developer_options", true) }
         val all = games(state.allGames)
         a.state { it.copy(allGames = all, filteredGames = all, updates = it.updates.copy(running = "loading", progress = state.updates.progress), profile = PlayerProfile("Marina", account = true)) }
@@ -278,14 +279,15 @@ class ShellLook : ShellLookBase() {
         val feed = FeedClient.parseCatalog(JSONObject("""{"format":1,"serial":3,"games":[{"id":"away","kind":"game","title":"The New One","version":"1","build":"cccccccccccccccccccc","size":100,"sha256":"00","pack":"a","index":"b","index_size":1,"index_sha256":"00","notes":"n"}]}"""))
         val a = app(Screen.TV) { all -> all + all.last().copy(id = "away", title = "The New One") }
         a.state { it.copy(updates = it.updates.copy(catalog = feed, available = listOf(GameUpdate(feed.entries.single(), null, 100)))) }; a.play(200)
-        assertFalse("nobody asked for it yet", a.shell.home.pages.any { it.id == "away" })
+        fun offered() = a.shell.home.pages.single { it.id == "away" }.buttons.first().what == HomeDo.DOWNLOAD
+        assertTrue("it is only offered, nobody asked for it yet", offered()); assertEquals(emptyList<String>(), a.vm.uiState.value.updates.waiting)
         a.key(KEYCODE_BUTTON_Y); a.play(400); a.key(KEYCODE_DPAD_DOWN, KEYCODE_DPAD_RIGHT, KEYCODE_BUTTON_A); a.play(400); assertEquals("add", a.top.name); a.save("shell_add")
         a.key(KEYCODE_BUTTON_A); a.play(400); assertEquals("catalog", a.top.name); a.still(); a.save("shell_catalog")
         a.key(KEYCODE_BUTTON_A); a.play(600); assertEquals("home" to "away", a.top.name to a.front); assertEquals(listOf("away"), a.vm.uiState.value.updates.waiting); a.still(); a.save("shell_waiting")
         // Not wanted any more.
         a.key(KEYCODE_BUTTON_START); a.play(200); assertEquals(listOf("about", "drop"), a.vm.sheets.top!!.rows.map { it.id })
         a.key(KEYCODE_DPAD_DOWN, KEYCODE_BUTTON_A); a.play(100); assertEquals("it asks once more", listOf("away"), a.vm.uiState.value.updates.waiting)
-        a.key(KEYCODE_BUTTON_A); a.play(400); assertEquals(emptyList<String>(), a.vm.uiState.value.updates.waiting); assertFalse(a.shell.home.pages.any { it.id == "away" })
+        a.key(KEYCODE_BUTTON_A); a.play(400); assertEquals(emptyList<String>(), a.vm.uiState.value.updates.waiting); assertTrue("offered again", offered())
     }
 
     /** What is new: the window comes by itself when somebody rests on Home, once, and never catches a press that was meant for the game. */

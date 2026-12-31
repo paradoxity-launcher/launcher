@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -72,9 +73,11 @@ internal class SceneMaker(private val units: Units, private val size: IntSize, p
         canvas.drawColor((if (own) ground else floor).toArgb())
         val home = look.skin.home
         var soft: Bitmap? = null
+        // The colour of the game: the one of its look, also of one that has no pictures, or the one the game names itself.
+        val colour = if (page.own) null else if (!own && look.id != Look.HOUSE.id) look.skin.colours.mark else page.colour.takeIf { it != 0 }?.let { androidx.compose.ui.graphics.Color(it) }
         val figure = when {
             page.own -> mark()
-            !page.dressed -> cover(page)
+            !page.dressed -> { colour?.let { light(canvas, it) }; cover(page, colour) }
             else -> {
                 val drawn = if (page.ownBack) null else look.file(home.back)?.let { read(it.path, size.width) }
                 val art = drawn ?: page.back?.let { read(it, size.width) }
@@ -85,11 +88,12 @@ internal class SceneMaker(private val units: Units, private val size: IntSize, p
                     art != null -> covering(canvas, art, home.keep, !look.skin.pixel)
                     // Without a picture of its own the cover stands there whole, in front of a soft copy of itself.
                     hung != null -> soft(canvas, hung)
+                    home.figure == null -> colour?.let { light(canvas, it) }
                 }
                 if (home.shade > 0) canvas.drawRect(whole, Paint(Paint.DITHER_FLAG).apply {
                     shader = LinearGradient(0f, 0f, whole.width(), 0f, intArrayOf(floor.argb(home.shade), floor.argb(home.shade * 0.64f), floor.argb(0f)), floatArrayOf(0f, 0.3f, 0.56f), Shader.TileMode.CLAMP)
                 })
-                home.figure?.takeIf { !page.ownBack }?.let { f -> look.file(f.file)?.let { read(it.path, (max(f.wide, f.high) * k).roundToInt()) }?.let { figure(it, f.x, f.y, f.wide, f.high, look.skin.pixel) } } ?: if (art == null) cover(page) else null
+                home.figure?.takeIf { !page.ownBack }?.let { f -> look.file(f.file)?.let { read(it.path, (max(f.wide, f.high) * k).roundToInt()) }?.let { figure(it, f.x, f.y, f.wide, f.high, look.skin.pixel) } } ?: if (art == null) cover(page, colour) else null
             }
         }
         dark(canvas, 0f, floor, null)
@@ -98,6 +102,11 @@ internal class SceneMaker(private val units: Units, private val size: IntSize, p
         dark(Canvas(picture), at.y, floor, PorterDuff.Mode.SRC_ATOP)
         return SceneArt(Finished.picture(back), Finished.picture(picture), at.x.roundToInt(), at.y.roundToInt(), soft?.asImageBitmap())
     }
+
+    /** Light in the colour of the game, from where its figure would stand. So no two pages look the same, also without any picture. */
+    private fun light(canvas: Canvas, colour: androidx.compose.ui.graphics.Color) = canvas.drawRect(whole, Paint(Paint.DITHER_FLAG).apply {
+        shader = android.graphics.RadialGradient(right - 210 * dot, size.height * 0.46f, size.width * 0.66f, intArrayOf(colour.argb(0.42f), colour.argb(0.17f), colour.argb(0.05f), colour.argb(0f)), floatArrayOf(0f, 0.4f, 0.75f, 1f), Shader.TileMode.CLAMP)
+    })
 
     /** Darker at the top, where the time stands, and at the bottom, where the buttons are. [down]: how far below the top this picture begins. */
     private fun dark(canvas: Canvas, down: Float, floor: androidx.compose.ui.graphics.Color, mode: PorterDuff.Mode?) {
@@ -157,19 +166,19 @@ internal class SceneMaker(private val units: Units, private val size: IntSize, p
     private val room = right - (units.left + Row.MENU + 56) * dot
 
     /** The game's cover, whole and in its own shape. Without one the mark stands there, as on our own page: the game's name is already its logo. */
-    private fun cover(page: HomePage): Pair<Bitmap, Offset> {
+    private fun cover(page: HomePage, colour: androidx.compose.ui.graphics.Color?): Pair<Bitmap, Offset> {
         val high = 430 * k
-        val art = page.cover?.let { read(it, high.roundToInt()) } ?: return mark()
+        val art = page.cover?.let { read(it, high.roundToInt()) } ?: return mark(colour)
         val s = min(high / art.height, room / art.width)
         val b = copy(art, art.width * s, art.height * s)
         return b to Offset(right - b.width, 112 * k + (high - b.height) / 2)
     }
 
-    /** The mark, big and dark: on our own page, and wherever a game brings no picture. */
-    private fun mark(): Pair<Bitmap, Offset> {
+    /** The mark, big and dark: on our own page, and wherever a game brings no picture. There it has a touch of the game's [colour]. */
+    private fun mark(colour: androidx.compose.ui.graphics.Color? = null): Pair<Bitmap, Offset> {
         val high = min(480 * dot, room / ParadoxMark.SHAPE)
         val b = Bitmap.createBitmap(max(1, (high * ParadoxMark.SHAPE).roundToInt()), max(1, high.roundToInt()), Bitmap.Config.ARGB_8888)
-        LogoMaker.draw(Canvas(b), b.width, b.height) { paradoxMark(Offset.Zero, size.height, ParadoxMark.shade) }
+        LogoMaker.draw(Canvas(b), b.width, b.height) { paradoxMark(Offset.Zero, size.height, if (colour == null) ParadoxMark.shade else ParadoxMark.shade.map { lerp(it, colour, 0.3f) }) }
         return b to Offset(right - b.width, (size.height - high) / 2)
     }
 

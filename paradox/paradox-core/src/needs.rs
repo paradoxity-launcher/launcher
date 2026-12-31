@@ -65,14 +65,16 @@ pub struct Place {
 }
 
 /// Some games copy their files to a place of their own and need to know all of them. Where that list goes, and what it is about.
+/// It names the player's files. Ours are named in a second list that lies in our part, and the game puts both together: so a new
+/// version of our part fits every copy that is out there.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Contents {
     pub path: String,
+    /// Where the list of our own files goes.
+    #[serde(default)]
+    pub own: String,
     /// Only files in these folders.
     pub under: Vec<String>,
-    /// The ones that lie in our own pack.
-    #[serde(default)]
-    pub with: Vec<Listed>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -227,7 +229,7 @@ pub fn check(pack: &Path, publisher: Option<PublisherKey>, data: &Path, progress
             return Err(ParadoxError::NotFound(format!("{} is missing", c.path)));
         }
         let listed: Vec<Listed> = serde_json::from_slice(&vfs.read_all(&c.path)?)?;
-        let known = |l: &Listed| c.under.iter().any(|u| l.path.starts_with(u.as_str())) && (sizes.get(l.path.as_str()) == Some(&l.size) || c.with.contains(l));
+        let known = |l: &Listed| c.under.iter().any(|u| l.path.starts_with(u.as_str())) && sizes.get(l.path.as_str()) == Some(&l.size);
         if let Some(l) = listed.iter().find(|l| !known(l)) {
             return refuse(format!("{} lists {}, which isn't there", c.path, l.path));
         }

@@ -14,9 +14,10 @@ object NativePortBridge {
 
     val isNativeHostLoaded: Boolean = runCatching {
         System.loadLibrary("aurora_port_host")
-        // Before anything can be mounted, in both processes. Release builds only run packs signed
-        // with the feed key; there is no setting to turn that off.
-        nativeSetTrust(BuildConfig.FEED_KEY, BuildConfig.DEBUG)
+        // Before anything can be mounted, in both processes. What players get only runs packs signed
+        // with the feed key; there is no setting to turn that off. OWN is decided when it is built,
+        // and such a build can't be published.
+        nativeSetTrust(BuildConfig.FEED_KEY, BuildConfig.DEBUG || BuildConfig.OWN)
         true
     }.getOrDefault(false)
 
@@ -212,6 +213,8 @@ object NativePortBridge {
         fun buttonIcon(bits: Int, height: Int): IntArray?
         fun buttonName(bits: Int): String
         fun netReport(json: String)
+        /** SDK v9. [part]: 0 to 1000, or -1. */
+        fun loading(on: Boolean, part: Int, words: String)
     }
 
     @Volatile
@@ -231,6 +234,7 @@ object NativePortBridge {
     @JvmStatic fun onButtonName(bits: Int): String = asks?.buttonName(bits).orEmpty()
 
     @JvmStatic fun onNetReport(json: String) { asks?.netReport(json) }
+    @JvmStatic fun onLoading(on: Boolean, part: Int, words: String) { asks?.loading(on, part, words) }
 
     /** Called by the native host (looked up by name in `JNI_OnLoad`). */
     @JvmStatic

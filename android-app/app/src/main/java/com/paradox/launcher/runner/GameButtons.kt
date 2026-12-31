@@ -3,6 +3,10 @@
 package com.paradox.launcher.runner
 
 import com.paradox.launcher.model.ButtonGlyphStyle
+import com.paradox.launcher.skin.Look
+import com.paradox.launcher.skin.SignNames
+import com.paradox.launcher.skin.SignSet
+import com.paradox.launcher.skin.signPicture
 import com.paradox.launcher.ui.buttons.PadButton
 import com.paradox.launcher.ui.buttons.PadButtonPainter
 import com.paradox.launcher.ui.buttons.PadDirections
@@ -39,9 +43,20 @@ object GameButtons {
             else -> if (directions(bits) != null) "D-pad" else ""
         }
 
-    /** The width, then the picture's pixels (ARGB). Null for something that is no button. */
-    fun icon(bits: Int, height: Int, style: ButtonGlyphStyle, swapped: Boolean, shapes: Boolean, painter: PadButtonPainter): IntArray? {
-        val image = button(bits, swapped)?.let { painter.button(it, style, height, shapes) } ?: directions(bits)?.let { painter.directions(it, height) } ?: return null
+    /** The name of the sign for these bits. Null: no look has a sign for them (two directions at once, or no button). */
+    fun sign(bits: Int, style: ButtonGlyphStyle, swapped: Boolean, shapes: Boolean): String? = when (bits) {
+        UP -> "UP"; DOWN -> "DOWN"; LEFT -> "LEFT"; RIGHT -> "RIGHT"; ALL -> SignNames.CROSS
+        LEFT or RIGHT -> SignNames.SIDE
+        UP or DOWN -> SignNames.UPDOWN
+        else -> button(bits, swapped)?.let { b -> SignNames.shape(b).takeIf { shapes } ?: SignNames.of(SignSet.of(style), b) }
+    }
+
+    /**
+     * The width, then the picture's pixels (ARGB). Null for something that is no button. The game writes them into its own texts, so they are
+     * the signs of its look, the same as around it in the launcher. A look without all of them: [painter], the buttons of the house.
+     */
+    fun icon(bits: Int, height: Int, style: ButtonGlyphStyle, swapped: Boolean, shapes: Boolean, look: Look, painter: PadButtonPainter): IntArray? {
+        val image = sign(bits, style, swapped, shapes)?.let { look.signPicture(it, height) } ?: button(bits, swapped)?.let { painter.button(it, style, height, shapes) } ?: directions(bits)?.let { painter.directions(it, height) } ?: return null
         val out = IntArray(image.width * image.height + 1)
         out[0] = image.width
         image.getPixels(out, 1, image.width, 0, 0, image.width, image.height)

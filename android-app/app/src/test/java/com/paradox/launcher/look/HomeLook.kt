@@ -99,6 +99,25 @@ abstract class HomeLookBase {
 }
 
 class HomeLook : HomeLookBase() {
+    /** What somebody sees who has just got the launcher: the games of the list, one that comes soon, and nothing on the device. No game has a picture yet. */
+    @Test fun theFirstStart() {
+        val wrong = ArrayList<String>()
+        val away = state.allGames.last()
+        val first = ParadoxUiState(allGames = listOf(away.copy(id = "first", title = "Harbour", colour = 0xFF6BD43A.toInt()), away.copy(id = "second", title = "Lighthouse: Keeper of the Coast", requiresCopy = "The Coast 1.2", colour = 0xFFE0823D.toInt()),
+            away.copy(id = "soon", title = "Fog over the Bay", soon = true, synopsis = "Three nights, then the storm.", colour = 0xFF7C97E0.toInt())))
+        for (screen in listOf(Screen.HANDHELD, Screen.PHONE, Screen.SQUARE)) {
+            val home = home(HomePages.of(first))
+            val shown = show(home, screen)
+            for (page in home.pages) {
+                val name = "home_${screen.name}_new_${page.id}"
+                wrong += shown.check(shown.save(name), home.look).map { "$name: $it" }
+                home.press(Act.RIGHT, false); home.released(Act.RIGHT)
+                shown.play(700)
+            }
+        }
+        assertEquals("", wrong.joinToString("\n"))
+    }
+
     @Test fun everyPage() {
         val wrong = ArrayList<String>()
         for (screen in listOf(Screen.TV, Screen.PHONE, Screen.SQUARE)) {

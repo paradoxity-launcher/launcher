@@ -34,6 +34,7 @@
     "n_L2": [916, 196, 108], "n_R2": [0, 294, 108], "n_SELECT": [110, 294, 80], "n_START": [192, 294, 80], "n_L3": [274, 294, 80], "n_R3": [356, 294, 80],
     "SIDE": [438, 294, 80], "UPDOWN": [520, 294, 80], "k_Enter": [602, 294, 171], "k_Back": [775, 294, 146], "k_G": [923, 294, 72], "k_E": [0, 392, 72],
     "k_Q": [74, 392, 72], "k_X": [148, 392, 72], "k_SIDE": [222, 392, 120], "cloud_NOTHING": [0, 490, 141], "cloud_HERE": [143, 490, 141], "cloud_SAVED": [286, 490, 141],
-    "cloud_MOVING": [429, 490, 141], "cloud_WAITS": [572, 490, 141], "cloud_ASKS": [715, 490, 141]}},
+    "cloud_MOVING": [429, 490, 141], "cloud_WAITS": [572, 490, 141], "cloud_ASKS": [715, 490, 141], "CROSS": [0, 588, 80], "DOWN": [82, 588, 80], "LEFT": [164, 588, 80],
+    "RIGHT": [246, 588, 80], "SELECT_SHAPE": [328, 588, 80], "START_SHAPE": [410, 588, 80], "UP": [492, 588, 80]}},
   "sounds": {"move": "move.wav", "ok": "ok.wav", "back": "back.wav", "tab": "tab.wav", "no": "no.wav", "start": "start.mp3", "popup": "popup.mp3"}
 }

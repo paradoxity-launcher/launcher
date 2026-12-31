@@ -60,8 +60,6 @@ class Sheet(
     val face: Mark? = null,
     /** It stands in the middle, and its rows are buttons. The safe answer comes first. */
     val question: Boolean = false,
-    /** It belongs to the launcher and looks like it, also over the page of a game. */
-    val house: Boolean = false,
     /** What a question tells before it asks: how long, what was earned. */
     val lines: List<SheetLine> = emptyList()
 )

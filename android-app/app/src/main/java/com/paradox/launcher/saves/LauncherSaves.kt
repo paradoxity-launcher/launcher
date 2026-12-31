@@ -135,7 +135,7 @@ class LauncherSaves(private val vm: ParadoxViewModel, private val context: Conte
         val any = vm.uiState.value.saveInfo[id]?.hasLocal != false
         // Which part of it goes up, when the game has said so, and it isn't the reason why nothing does.
         val note = g.cloudNote.takeIf { closed() == null && keeps(id) && state(id).why != it }.orEmpty()
-        return Sheet(CloudWords.NAME, "${CloudWords.whole(state(id))} $note".trim(), buildList {
+        return Sheet(CloudWords.NAME, if (g.cloudOff) STAYS_HERE else "${CloudWords.whole(state(id))} $note".trim(), buildList {
             when {
                 g.cloudOff -> Unit
                 !on -> add(SheetRow("on", "Turn the cloud on", "For all your games. After you play, their saves go up by themselves.") { turn(true) })
@@ -152,7 +152,7 @@ class LauncherSaves(private val vm: ParadoxViewModel, private val context: Conte
     }
 
     /** What a backup by hand holds. */
-    fun backs(g: GameEntry, any: Boolean) = if (!any) "There is nothing to save yet." else if (g.cloudIn != null) "Everything, also what doesn't go to the cloud." else "It also happens by itself after you play."
+    fun backs(g: GameEntry, any: Boolean) = if (!any) "There is nothing to save yet." else if (g.cloudOff) "All of it, whole worlds too." else if (g.cloudIn != null) "Everything, also what doesn't go to the cloud." else "It also happens by itself after you play."
 
     private fun drop(id: String) { scope.launch { vm.showBanner(if (cloud.drop(id)) "It is no longer in the cloud." else NO_LINE) } }
 
@@ -360,6 +360,7 @@ class LauncherSaves(private val vm: ParadoxViewModel, private val context: Conte
         private const val LATER_MS = 30_000L
         private const val NO_LINE = "The cloud can't be reached right now."
         private const val CLOSE_FIRST = "Close the game first."
+        const val STAYS_HERE = "They stay on this device. Its worlds are too big for the cloud."
         const val BIG_WORLDS = "Its worlds are too big for the cloud. Save them to a file instead."
         fun size(room: Pair<Long, Long>) = "${formatByteSize(room.first)} of ${formatByteSize(room.second)}"
     }

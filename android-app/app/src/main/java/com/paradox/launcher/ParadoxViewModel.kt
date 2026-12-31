@@ -372,6 +372,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             withContext(Dispatchers.Main) { earlyPad?.invoke(); earlyPad = null }
+            checkCopies(games)   // brought by cable while the launcher was closed. After the line above: only then is everything below in this class there
             // A choice whose driver is gone counts as the phone's own, and says so in the settings.
             backToSystemDriver { id -> id != "global" && drivers.none { it.id == id } }
             restoreCachedCatalog()
@@ -474,7 +475,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         if (missing > 0) return "${game.title} has to unpack itself first. Free ${formatByteSize(missing)} on this device for it."
         val data = game.dataPackPath ?: return null
         dataPins.settle(game.id, data)
-        return if (BuildConfig.DEBUG || dataPins.matches(game.id, data)) null
+        return if (BuildConfig.DEBUG || BuildConfig.OWN || dataPins.matches(game.id, data)) null
         else "Not started: the disc data was changed after it was built. Remove it, then add your disc again."
     }
 
@@ -554,7 +555,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Game hub ----------------------------------------------------------------------------
 
-    fun savesText(st: ParadoxUiState, g: GameEntry): String = CloudWords.short(st.cloud[g.id] ?: CloudState(CloudMark.NOTHING))
+    fun savesText(st: ParadoxUiState, g: GameEntry): String = if (g.cloudOff) "On this device" else CloudWords.short(st.cloud[g.id] ?: CloudState(CloudMark.NOTHING))
 
     /** How fast this game will run with its settings of now, or null when nobody knows. */
     fun expect(g: GameEntry): Expect? {
@@ -598,6 +599,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     /** [cover]: from its cover in All games, where the first button of its page can't be seen. */
     fun openMore(gameId: String, cover: Boolean = false) {
         refreshSaveInfo(gameId)
+        gameActions.game(gameId)?.let(credits::want)   // for the number beside Mods
         sheets.open { moreSheet(gameId, gameActions, cover) }
     }
 
@@ -834,9 +836,10 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
 
     /** [chosen]: they were asked already which save they go on with. */
     fun launch(game: GameEntry, withoutMods: Boolean, visit: String = "", chosen: Boolean = false) {
+        if (game.soon) return
         if (game.remote) { load(listOf(game.id)); return }
         if (game.archiveOnly) {
-            showBanner("Data only. A compatible Android runtime is required to play this game.")
+            showBanner("This file holds only the game's data, so it can't be started.")
             return
         }
         if (game.needsCopy && game.refusal.isBlank()) { addDisc(game); return }
@@ -1419,7 +1422,10 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         if (catalog !== st.updates.catalog) DriverCatalog.take(catalog?.drivers)
         val available = catalog?.let { UpdatesState.offers(it, local) } ?: st.updates.available
         val remote = available.filter { it.installed == null && local.none { g -> g.id == it.entry.id } }.map { remoteEntry(it) }
-        val all = local + remote
+        // An announced game that is here already says nothing. It may still have another id here, so its name counts too.
+        val soon = (catalog ?: st.updates.catalog)?.soon.orEmpty().filter { s -> (local + remote).none { it.id == s.id || it.title.equals(s.title, ignoreCase = true) } }
+            .map { away(it.id, it.title).copy(synopsis = it.notes, soon = true, colour = it.colour, looks = listOfNotNull(appLooks.of(it.id, ""))) }
+        val all = local + remote + soon
         val filtered = applyFilterAndSort(all, st.activeFilter, st.activeSort, st.searchQuery)
         return st.copy(
             allGames = all,
@@ -1466,7 +1472,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         val e = o.entry
         return mergeStored(away(e.id, e.title).copy(
             packedBytes = e.size, synopsis = e.notes, coverImagePath = e.art["cover"]?.let(::cachedArt), fanartImagePath = e.art["fanart"]?.let(::cachedArt),
-            version = e.version, build = e.build, group = e.group, variant = e.variant, looks = listOfNotNull(appLooks.of(e.id, e.group)),
+            version = e.version, build = e.build, colour = e.colour, group = e.group, variant = e.variant, looks = listOfNotNull(appLooks.of(e.id, e.group)),
             requiresDisc = if (e.disc.isEmpty()) "" else JSONObject().put("id", e.disc).toString(), requiresCopy = if (e.copy.isEmpty()) "" else JSONObject().put("title", e.copy).toString()
         ), settings().globalProfile)
     }
@@ -1931,6 +1937,8 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun launcherOffer(cat: Catalog): LauncherOffer? {
+        // The players' build would take away what an own build can, and a trial copy has another name: the update would go over the launcher beside it.
+        if (BuildConfig.OWN || BuildConfig.TRIAL) return null
         val (sha, signers) = runCatching { ownApkInfo() }
             .onFailure { Log.w("Paradox", "Could not inspect own APK", it) }
             .getOrDefault("" to emptyList())
@@ -2168,7 +2176,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             showBanner(when {
                 snap.isFailure -> "Not backed up. ${Trouble.why(snap.exceptionOrNull())}"
                 saved == null -> "Nothing saved yet for this game."
-                else -> "Saves backed up to ${saved.file.parentFile?.path}."
+                else -> "Backed up. You find it under Earlier versions."
             })
             refreshSaveInfo(gameId)
             saves.cloud.look(gameId)

@@ -20,11 +20,14 @@ On its way, not out yet.
 **Games**
 - Add a game: a `.paradox`, a disc image, a zip or a mod. It says what it is and asks before anything happens.
 - A game that comes back after an interrupted download goes on where it stopped. Only what changed is loaded.
+- Games of the list stand in the row right away, each in light of its own colour, and say what they need before the download. One that isn't ready yet says "Coming soon".
+- A game without a cover gets one from its own background and logo.
 - The makers of every mod are named in the game that uses their work.
 
 **Playing together**
 - Friends by @name, invitations in the corner, visits to a friend's running game.
 - Playing together needs the newest version of launcher and game. A running game is never interrupted.
+- Friends, playing together and the cloud are built in and begin when our server opens. Everything else works without it.
 
 **Graphics**
 - Fourteen open drivers and your own files. "Find the best driver" tries what fits your device, looks at the picture, and measures.

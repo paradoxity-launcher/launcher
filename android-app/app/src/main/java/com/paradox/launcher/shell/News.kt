@@ -79,7 +79,7 @@ internal fun besides(lists: SheetController): Int {
     return remember(open) { if (open != null && open.typing == null && open.make()?.question == false) BESIDE else 40 }
 }
 
-/** An answer to the last press, at the upper right or in the middle of the top edge. It leaves by itself. [dismiss]: a finger sends it away. */
+/** An answer to the last press, at the upper right or in the middle of the top edge, in the look of what is in front. It leaves by itself. [dismiss]: a finger sends it away. */
 @Composable
 internal fun BoxScope.Message(said: Said?, side: Int, middle: Boolean = false, dismiss: (() -> Unit)?) {
     val units = LocalUnits.current
@@ -91,13 +91,11 @@ internal fun BoxScope.Message(said: Said?, side: Int, middle: Boolean = false, d
     val finger = rememberFinger()
     val words = last ?: return
     if (said == null && seen.value == 0f) return
-    CompositionLocalProvider(LocalSkin provides Look.HOUSE) {
-        // A finger can hit more than the few lines.
-        Box(
-            Modifier.align(if (middle) Alignment.TopCenter else Alignment.TopEnd).padding(start = 40.dp, top = 34.dp, end = side.dp).widthIn(max = minOf(720, units.wide - side - 40).dp).heightIn(min = units.tap.dp)
-                .graphicsLayer { alpha = seen.value; translationY = (seen.value - 1) * 16 * density }.tap(finger, dismiss)
-        ) { Note(words.title, words.text) }
-    }
+    // A finger can hit more than the few lines.
+    Box(
+        Modifier.align(if (middle) Alignment.TopCenter else Alignment.TopEnd).padding(start = 40.dp, top = 34.dp, end = side.dp).widthIn(max = minOf(720, units.wide - side - 40).dp).heightIn(min = units.tap.dp)
+            .graphicsLayer { alpha = seen.value; translationY = (seen.value - 1) * 16 * density }.tap(finger, dismiss)
+    ) { Note(words.title, words.text) }
 }
 
 /**

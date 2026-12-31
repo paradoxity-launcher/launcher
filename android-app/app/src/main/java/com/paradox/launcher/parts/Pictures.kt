@@ -11,11 +11,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -33,7 +37,10 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextGeometricTransform
@@ -41,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.paradox.launcher.media.rememberArtBitmap
 import com.paradox.launcher.skin.GoalSheet
 import com.paradox.launcher.skin.LocalSkin
 import com.paradox.launcher.skin.Look
@@ -153,33 +161,100 @@ internal fun DrawScope.covering(picture: ImageBitmap, b: Rect, light: ColorFilte
 }
 
 /**
+ * What stands for the cover of a game that has none: its own background, its figure and its logo, as its look has them. A look without pictures gives
+ * its colours, and the name stands on them. [keep]: which side of the wide background stays, 0 the left one.
+ */
+@Immutable
+data class CoverScene(val back: String?, val logo: String?, val figure: String?, val at: Rect, val keep: Float, val floor: Color, val mark: Color, val ink: Color, val dots: Boolean) {
+    companion object {
+        /** How much of a background, 1280 x 720, a cover shows. */
+        internal const val WIDE = 720f * 160 / 214
+
+        /** [colour]: the one a game names itself, for one without a look. 0: none, and then there is nothing to make a cover of. */
+        fun of(look: Look, colour: Int = 0): CoverScene? {
+            if (look.id == Look.HOUSE.id) return if (colour == 0) null else CoverScene(null, null, null, Rect.Zero, 0.5f, House.floor, Color(colour), House.ink, false)
+            val h = look.skin.home; val c = look.skin.colours; val f = h.figure
+            val keep = when {
+                f != null -> ((f.x + f.wide / 2 - WIDE / 2) / (1280 - WIDE)).coerceIn(0f, 1f)
+                // The logo is in the background already, and half of it would be cut off. So the other side is shown.
+                h.logoInBack != null -> if (h.logoInBack.a + h.logoInBack.c / 2 > 640) 0f else 1f
+                else -> h.keep
+            }
+            return CoverScene(look.file(h.back)?.path, look.file(h.logo)?.path, look.file(f?.file)?.path, f?.let { Rect(it.x, it.y, it.x + it.wide, it.y + it.high) } ?: Rect.Zero, keep, c.floor, c.mark, c.ink, look.skin.pixel)
+        }
+    }
+}
+
+/** Draws it as big as the place is. */
+private fun DrawScope.scene(s: CoverScene, back: ImageBitmap?, figure: ImageBitmap?, logo: ImageBitmap?, light: ColorFilter?) {
+    val smooth = if (s.dots) FilterQuality.None else FilterQuality.Medium
+    if (back == null) {
+        drawRect(s.floor)
+        drawRect(Brush.radialGradient(0f to s.mark.copy(alpha = 0.5f), 0.55f to s.mark.copy(alpha = 0.18f), 1f to s.mark.copy(alpha = 0.04f), center = Offset(size.width / 2, size.height * 0.3f), radius = size.height * 0.8f))
+        val high = size.height * 0.44f
+        paradoxMark(Offset((size.width - high * ParadoxMark.SHAPE) / 2, size.height * 0.09f), high, ParadoxMark.shade.map { lerp(it, s.mark, 0.3f) })
+        if (light != null) drawRect(Color.Black.copy(alpha = 0.3f))
+    } else clipRect {
+        covering(back, size.toRect(), light, s.keep, smooth)
+        val k = size.height / 720; val left = s.keep * (1280 - CoverScene.WIDE)
+        if (figure != null) whole(figure, Rect((s.at.left - left) * k, s.at.top * k, (s.at.right - left) * k, s.at.bottom * k), smooth = smooth, light = light)
+        drawRect(Brush.verticalGradient(0.42f to s.floor.copy(alpha = 0f), 1f to s.floor.copy(alpha = 0.92f)))
+    }
+    if (logo == null) return
+    val k = minOf(size.width * 0.86f / logo.width, size.height * 0.34f / logo.height)
+    val (w, h) = logo.width * k to logo.height * k
+    whole(logo, Rect(Offset((size.width - w) / 2, size.height * 0.95f - h), Size(w, h)), smooth = if (s.dots && k >= 1) FilterQuality.None else FilterQuality.Medium, light = light)
+}
+
+/**
  * A game in the list of all games: its cover, whole, and what there is to say about it. [pale]: it isn't ready to be played.
  * [most]: how wide its place is. A wide cover gets lower there, so that all of them stand on one line. [high]: how high its place is.
  */
 @Composable
-fun Cover(picture: ImageBitmap?, name: String, note: String, on: Boolean, press: () -> Unit, modifier: Modifier = Modifier, pale: Boolean = false, part: Float? = null, hold: (() -> Unit)? = null, most: Float = Float.MAX_VALUE, high: Int = 214) {
+fun Cover(picture: ImageBitmap?, name: String, note: String, on: Boolean, press: () -> Unit, modifier: Modifier = Modifier, pale: Boolean = false, part: Float? = null, hold: (() -> Unit)? = null, most: Float = Float.MAX_VALUE, high: Int = 214, scene: CoverScene? = null) {
     val look = LocalSkin.current
     val finger = rememberFinger()
+    val made = scene.takeIf { picture == null }
+    val back = rememberArtBitmap(made?.back, 768); val figure = rememberArtBitmap(made?.figure, 512); val logo = rememberArtBitmap(made?.logo, 320)
     val shape = if (picture == null) 160f / 214 else (picture.width / picture.height.toFloat()).coerceIn(0.5f, 1.6f)
     val wide = minOf(high * shape, most)
     Column(modifier.width(wide.dp).tap(finger, press, hold), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height((high - wide / shape).dp))
         Box(Modifier.size(wide.dp, (wide / shape).dp).drawBehind {
             val light = if (finger.down) pressedLight(look.skin.panel) else if (pale) Pale else null
-            if (picture == null) drawRect(House.shadeMiddle) else whole(picture, size.toRect(), light = light)
+            if (picture != null) whole(picture, size.toRect(), light = light) else if (made != null) scene(made, back, figure, logo, light) else drawRect(House.shadeMiddle)
             part?.let { bar(it, Color.White) }
             if (on) chosenRing(look)
         }) {
             // A game without a cover says its name, in the letters of the house: the ones in front belong to another game, and wide ones break words here.
-            if (picture == null) CoverName(name, wide - 24, Modifier.align(Alignment.BottomStart).padding(12.dp))
+            if (picture == null && made?.logo == null) CoverName(name, wide - 24, Modifier.align(Alignment.BottomStart).padding(12.dp), made?.ink ?: House.ink)
         }
-        Words(note, Modifier.padding(top = 10.dp).heightIn(min = 32.dp), ink = if (on) look.skin.colours.ink else look.skin.colours.dim, lines = 1, align = TextAlign.Center)
+        // The word may be a little wider than a narrow cover: there is a gap on both sides.
+        CoverNote(note, maxOf(wide, if (most == Float.MAX_VALUE) 0f else most + 12), if (on) look.skin.colours.ink else look.skin.colours.dim)
     }
+}
+
+/** The word below a cover. It is never cut: where a game's letters are too wide for it, they get narrower. */
+@Composable
+private fun CoverNote(note: String, room: Float, ink: Color) {
+    val look = LocalSkin.current
+    val density = LocalDensity.current
+    val measure = rememberTextMeasurer(4)
+    val own = look.text != null && look.canWrite(note)
+    val down = if (own) look.skin.letters.down * (if (look.skin.pixel) density.dot(2.4f) / density.density else 1f) else 0f
+    val style = remember(note, room, density, look) {
+        val plain = density.letterStyle(look, Letter.TEXT, own)
+        // Tried, not worked out: the letters of some games don't get narrower by exactly as much as they are told.
+        fun wide(s: TextStyle) = measure.measure(note, s, softWrap = false).size.width / density.density + 1
+        generateSequence(1f) { it - 0.03f }.takeWhile { it >= NARROWEST }.map { if (it == 1f) plain else plain.copy(textGeometricTransform = TextGeometricTransform(it)) }.firstOrNull { wide(it) <= room }
+            ?: plain.copy(textGeometricTransform = TextGeometricTransform(NARROWEST))
+    }
+    BasicText(note, Modifier.offset(y = down.dp).padding(top = 10.dp).heightIn(min = 32.dp).requiredWidth(room.dp), style.copy(color = ink, textAlign = TextAlign.Center), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
 }
 
 /** Letters as high as everywhere, but narrower when the longest word needs it: "Lighthouse" must not end in a line with one e. [room]: how wide the place for it is. */
 @Composable
-private fun CoverName(name: String, room: Float, modifier: Modifier) {
+private fun CoverName(name: String, room: Float, modifier: Modifier, ink: Color) {
     val look = LocalSkin.current
     val density = LocalDensity.current
     val measure = rememberTextMeasurer(4)
@@ -188,7 +263,7 @@ private fun CoverName(name: String, room: Float, modifier: Modifier) {
         val longest = name.split(' ').maxOf { measure.measure(it, plain, softWrap = false).size.width } / density.density + 1
         if (longest <= room) plain else plain.copy(textGeometricTransform = TextGeometricTransform((room / longest).coerceAtLeast(NARROWEST)))
     }
-    BasicText(name, modifier, style.copy(color = House.ink), maxLines = 7, overflow = TextOverflow.Ellipsis)
+    BasicText(name, modifier, style.copy(color = ink), maxLines = 7, overflow = TextOverflow.Ellipsis)
 }
 
 /** Narrower than this, letters are hard to read. */

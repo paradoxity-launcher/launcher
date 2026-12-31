@@ -32,6 +32,8 @@ class GameSheetsTest {
         override fun waiting(g: GameEntry) = bytes
         override fun loading(g: GameEntry) = runs
         override fun savesText(g: GameEntry) = "2 backups"
+        var made: Int? = null
+        override fun madeOf(g: GameEntry) = made
         override fun hasOwnArt(g: GameEntry) = false
         override fun usesOwnArt(g: GameEntry, slot: ArtSlot) = false
         override fun first(g: GameEntry) = button
@@ -54,6 +56,14 @@ class GameSheetsTest {
         override fun open(sheet: () -> Sheet?) { asked += "opens ${sheet()?.title}" }
     }
     private fun Sheet?.ids() = this!!.rows.map { it.id }
+
+    /** A modpack said "None on" with 500 mods in it. */
+    @Test fun aGameMadeOfModsSaysHowMany() {
+        fun row(made: Int?) = moreSheet("g", Actions(base).also { it.made = made })!!.rows.first { it.id == "mods" }
+        assertEquals("None on", row(null).value)
+        assertEquals("503 inside", row(503).value)
+        assertEquals("their list is still being read", "", row(0).value)
+    }
 
     @Test fun fromItsOwnPageAndFromItsCover() {
         val a = Actions(base)

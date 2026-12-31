@@ -1,0 +1,2 @@
+This is the own build of whoever made it. It also starts games and mods that nobody signed.
+It never goes to other people: "paradox feed publish-apk" refuses an app with this file in it.

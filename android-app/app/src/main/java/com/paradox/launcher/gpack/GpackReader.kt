@@ -250,6 +250,8 @@ object GpackReader {
                 requiresCopy = json.optJSONObject("requires_copy")?.toString() ?: "",
                 cloud = json.optJSONObject("cloud")?.toString() ?: json.optString("cloud"),
                 needsMemoryGb = json.optJSONObject("needs")?.optInt("memory_gb", 0)?.coerceAtLeast(0) ?: 0,
+                startSeconds = json.optInt("start_seconds", 0).coerceIn(0, 1200),
+                colour = colour(json.optString("touch_accent")),
                 needsRoomMb = json.optJSONObject("needs")?.optInt("room_mb", 0)?.coerceAtLeast(0) ?: 0,
                 dataPackPath = dataPack,
                 dataPackOld = dataPack != null && packVersion(File(dataPack)) == 1,
@@ -378,6 +380,10 @@ object GpackReader {
         }
         return if (looks.isEmpty()) found else found.map { it.copy(looks = inOrder(looks, it.id, it.archivePath.orEmpty(), it.looks)) }
     }
+
+    /** `#RRGGBB` as a number, and 0 for anything else. */
+    fun colour(text: String?): Int = if (text != null && COLOUR.matches(text)) (0xFF000000L or text.substring(1).toLong(16)).toInt() else 0
+    private val COLOUR = Regex("#[0-9a-fA-F]{6}")
 
     fun derivePalette(seed: String): Pair<Long, Long> {
         val palettes = listOf(

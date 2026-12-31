@@ -229,6 +229,26 @@ pub enum FeedCommand {
         #[arg(long)]
         mark: Option<String>,
     },
+    /// Announce a game that isn't ready: launchers show it as "Coming soon". Without --title the announcement goes away
+    Soon {
+        /// A name of its own, like the id its pack will have: a-z, 0-9, _ and -
+        id: String,
+        /// The local copy of the feed site
+        #[arg(long)]
+        site: PathBuf,
+        /// Your private key file from `feed keygen`
+        #[arg(long)]
+        key: PathBuf,
+        /// What it is called
+        #[arg(long)]
+        title: Option<String>,
+        /// One sentence about it
+        #[arg(long, default_value = "", requires = "title")]
+        notes: String,
+        /// Its own colour, #RRGGBB: its page has light in it
+        #[arg(long, default_value = "", requires = "title")]
+        colour: String,
+    },
     /// Take a game (or the launcher, by its package name) off the feed; its files are deleted
     Remove {
         /// Game id in the feed
@@ -335,6 +355,20 @@ pub struct Catalog {
     /// The newest version of everything that isn't a game and renews itself.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub things: Vec<Thing>,
+    /// Games that are only announced. Launchers show them as "Coming soon", with nothing to load. Publishing one takes it out of here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub soon: Vec<Soon>,
+}
+
+/// A game that isn't there yet: its name, and one sentence about it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Soon {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub colour: String,
 }
 
 /// A tool, or the server. Whoever takes the file checks its hash, and never goes back to an older version.
@@ -389,6 +423,9 @@ pub struct CatalogEntry {
     /// What its player brings from a PC (`requires_copy.title`): launchers say so before the download.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub copy: String,
+    /// The game's own colour (`touch_accent`, `#RRGGBB`): its page has light in it while the launcher has no picture.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub colour: String,
     /// For a mod: the game it is for.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub target_game: String,
@@ -508,6 +545,7 @@ pub fn run(cmd: FeedCommand) -> R<()> {
         FeedCommand::Remove { id, site, key, home } => remove(&id, &site, &key, home.as_deref()),
         FeedCommand::Links { site, key, game, links } => set_links(&site, &key, game.as_deref(), &links),
         FeedCommand::Drivers { site, key, from } => set_drivers(&site, &key, from.as_deref()),
+        FeedCommand::Soon { id, site, key, title, notes, colour } => set_soon(&site, &key, &id, title.as_deref(), &notes, &colour),
         FeedCommand::Thing { id, site, key, version, file, url, notes, private_words } => {
             set_thing(&site, &key, &id, &version, file.as_deref().zip(url.as_deref()), &notes, &private_words)
         }
@@ -829,6 +867,7 @@ fn publish(
         history: history_with(previous.as_ref(), Release { build: tag.to_string(), version: meta.version.clone(), version_code: 0, notes: notes.to_string() }),
         target_game: meta.target_game.clone(),
         disc: meta.requires_disc.as_ref().and_then(|d| d["id"].as_str()).unwrap_or_default().to_string(),
+        colour: meta.touch_accent.as_ref().and_then(|c| c.as_str()).filter(|c| is_colour(c)).unwrap_or_default().to_string(),
         copy: meta.requires_copy.as_ref().and_then(|c| c["title"].as_str()).unwrap_or_default().to_string(),
         updates_from: placed.updates_from,
         // Links belong to the game, not the build: a new build keeps them.
@@ -838,6 +877,8 @@ fn publish(
         ..CatalogEntry::default()
     };
     cat.games.retain(|g| g.id != meta.id);
+    // It has come.
+    cat.soon.retain(|s| s.id != entry.id && !s.title.eq_ignore_ascii_case(&entry.title));
     cat.games.push(entry.clone());
     save_site_catalog(site, &mut cat, &sk)?;
     let removed = drop_older(placed.older, keep_packs);
@@ -889,6 +930,13 @@ fn publish_apk(
         return Err(format!(
             "{}: not signed with APK Signature Scheme v2 or v3, which Android needs to install it. \
              Build it with android-app\\build_apk.ps1 -Release",
+            apk.display()
+        ));
+    }
+    if is_own_build(apk)? {
+        return Err(format!(
+            "{} is somebody's own build (build_apk.ps1 -Own): it also starts games that nobody signed, so players never get it. \
+             Build the one for them without -Own",
             apk.display()
         ));
     }
@@ -972,6 +1020,16 @@ fn publish_apk(
     println!("  Signed by  : certificate {}", short(&entry.signers.join(",")));
     report_publish(&entry, previous.as_ref(), index.lens.len(), removed, &cat, &sk, start);
     Ok(entry)
+}
+
+/// `build_apk.ps1 -Own` leaves this file in the app (android-app/app/src/own).
+const OWN_BUILD: &str = "assets/own-build.txt";
+
+fn is_own_build(apk: &Path) -> R<bool> {
+    let mut f = File::open(apk).map_err(|e| format!("{}: {e}", apk.display()))?;
+    let size = f.metadata().map_err(|e| e.to_string())?.len();
+    let dir = apk::read_dir(&mut f, size).map_err(|e| format!("{} is not an APK: {e}", apk.display()))?;
+    Ok(dir.entries.iter().any(|e| e.name == OWN_BUILD))
 }
 
 fn short(s: &str) -> &str {
@@ -1167,6 +1225,48 @@ fn set_thing(site: &Path, key: &Path, id: &str, version: &str, file: Option<(&Pa
     cat.things.sort_by(|a, b| a.id.cmp(&b.id));
     save_site_catalog(site, &mut cat, &sk)?;
     println!("{id} {version}{}; catalog serial {}.", if new.url.is_empty() { String::new() } else { format!(" ({}) at {}", fmt_size(new.size), new.url) }, cat.serial);
+    Ok(())
+}
+
+/// At most this many announced games, as many as a launcher takes.
+const MAX_SOON: usize = 8;
+
+/// `#RRGGBB`, the way launchers read it.
+fn is_colour(text: &str) -> bool {
+    text.len() == 7 && text.starts_with('#') && text.bytes().skip(1).all(|b| b.is_ascii_hexdigit())
+}
+
+fn set_soon(site: &Path, key: &Path, id: &str, title: Option<&str>, notes: &str, colour: &str) -> R<()> {
+    if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-') {
+        return Err(format!("'{id}': an id is a-z, 0-9, _ and -"));
+    }
+    let (title, notes) = (title.map(str::trim), notes.trim());
+    if title.is_some_and(|t| t.is_empty() || t.chars().count() > 60) {
+        return Err("the title must be 1-60 characters".into());
+    }
+    if notes.chars().count() > 160 {
+        return Err("one sentence is enough: at most 160 characters".into());
+    }
+    if !colour.is_empty() && !is_colour(colour) {
+        return Err(format!("'{colour}': write the colour as #RRGGBB"));
+    }
+    let sk = load_signing_key(key)?;
+    let mut cat = load_site_catalog(site, &sk, false)?;
+    if title.is_some() && cat.games.iter().any(|g| g.id == id) {
+        return Err(format!("{id} is in the feed already, so it isn't coming soon"));
+    }
+    let before = cat.soon.len();
+    cat.soon.retain(|s| s.id != id);
+    match title {
+        Some(t) => cat.soon.push(Soon { id: id.into(), title: t.into(), notes: notes.into(), colour: colour.into() }),
+        None if cat.soon.len() == before => return Err(format!("{id} isn't announced")),
+        None => {}
+    }
+    if cat.soon.len() > MAX_SOON {
+        return Err(format!("at most {MAX_SOON} announced games"));
+    }
+    save_site_catalog(site, &mut cat, &sk)?;
+    println!("{} announced game(s); catalog serial {}.", cat.soon.len(), cat.serial);
     Ok(())
 }
 
@@ -1386,6 +1486,9 @@ fn show(source: &str, pubkey: Option<&str>) -> R<()> {
     }
     for t in &cat.things {
         println!("Tool: {} {}{}", t.id, t.version, if t.url.is_empty() { String::new() } else { format!(" ({}) at {}", fmt_size(t.size), t.url) });
+    }
+    for s in &cat.soon {
+        println!("Coming soon: {} ({}){}", s.title, s.id, if s.notes.is_empty() { String::new() } else { format!(": {}", s.notes) });
     }
     for g in &cat.games {
         println!(
@@ -1823,6 +1926,16 @@ mod tests {
         let site = w.join("site");
         let opts = PackOptions { chunk_size: 64 * 1024, ..PackOptions::default() };
 
+        // Announced first. Another one is announced, thought better of, and nothing wrong gets in.
+        set_soon(&site, &key, "demo_game", Some("Demo"), "Almost there.", "#6BD43A").unwrap();
+        set_soon(&site, &key, "other", Some("Other"), "", "").unwrap();
+        assert!(set_soon(&site, &key, "Other Game", Some("Other"), "", "").is_err());
+        assert!(set_soon(&site, &key, "third", Some("Third"), "", "green").is_err());
+        assert!(set_soon(&site, &key, "third", Some(" "), "", "").is_err());
+        assert!(set_soon(&site, &key, "third", None, "", "").is_err());
+        let (cat, _) = open_feed(&fs::read(site.join(FEED_FILE)).unwrap(), None).unwrap();
+        assert_eq!(cat.soon.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Demo", "Other"]);
+
         let src = w.join("src");
         write_game(&src, 1, "1.0");
         let v1 = w.join("v1.paradox");
@@ -1830,6 +1943,9 @@ mod tests {
         publish(&v1, &site, &key, "first", None, 1, &[], true, false).unwrap();
         // The list says what a player has to bring, so launchers can tell them before the download.
         let (cat, _) = open_feed(&fs::read(site.join(FEED_FILE)).unwrap(), None).unwrap();
+        assert_eq!(cat.soon.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["other"], "a game that has come isn't announced any more");
+        assert!(set_soon(&site, &key, "demo_game", Some("Demo"), "", "").is_err());
+        set_soon(&site, &key, "other", None, "", "").unwrap();
         let e = serde_json::to_value(&cat).unwrap()["games"][0].clone();
         assert_eq!((e["disc"].as_str(), e["copy"].as_str()), (Some("RDEMO1"), Some("Demo 1 for PC")));
 
@@ -1850,7 +1966,7 @@ mod tests {
         pack_directory(&src, &v2, &PackOptions { base_pack: Some(v1.clone()), ..opts.clone() }).unwrap();
         publish(&v2, &site, &key, "new code", None, 1, &[], true, false).unwrap();
         let (cat, _) = open_feed(&fs::read(site.join(FEED_FILE)).unwrap(), Some(&parse_public_key(&pubkey).unwrap())).unwrap();
-        assert_eq!(cat.serial, 2);
+        assert_eq!(cat.serial, 5, "two announced, one published, one taken back, one published");
         let entry = &cat.games[0];
         assert_eq!(entry.version, "1.1");
         let delta = *entry.updates_from.values().next().unwrap();
@@ -2051,6 +2167,11 @@ mod tests {
         let unsigned = w.join("v4.apk");
         write_launcher(&unsigned, 4, 4, None, "");
         assert!(publish_apk(&unsigned, &site, &key, "", "Paradox Launcher", None, 1, &[], false, false).is_err());
+        // Somebody's own build starts games nobody signed: never for players, whatever else is right about it.
+        let own = w.join("v5.apk");
+        let manifest = crate::apk::testing::manifest_xml(LAUNCHER_ID, 5, "5.0");
+        crate::apk::testing::write_apk(&own, &[("AndroidManifest.xml", manifest, true), (OWN_BUILD, b"own".to_vec(), true)], Some(b"cert A"));
+        assert!(publish_apk(&own, &site, &key, "", "Paradox Launcher", None, 1, &[], true, true).unwrap_err().contains("own build"));
         // Publishing the same APK again changes nothing for players.
         let again = publish_apk(&v2, &site, &key, "Faster start", "Paradox Launcher", None, 1, &[], false, false).unwrap();
         assert_eq!(again.sha256, e2.sha256);

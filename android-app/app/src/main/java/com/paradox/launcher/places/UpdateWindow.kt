@@ -227,10 +227,11 @@ class UpdateWindow(private val around: Around, private val work: UpdateWork, fir
         val n = things.firstOrNull { it.id == shown } ?: return
         reader.Moves()
         LaunchedEffect(shown) { reader.scroll.scrollTo(0) }
+        val mark = LocalSkin.current.skin.colours.mark
         Box(modifier.drawBehind {
             if (!reading) return@drawBehind
             val room = 12 * density
-            drawRect(House.mark, Offset(-room, -room), Size(size.width + 2 * room, size.height + 2 * room), style = Stroke(3 * density))
+            drawRect(mark, Offset(-room, -room), Size(size.width + 2 * room, size.height + 2 * room), style = Stroke(3 * density))
         }.pointerInput(Unit) { detectTapGestures { read() } }.clipToBounds()) {
             Column(Modifier.verticalScroll(reader.scroll).padding(bottom = 14.dp)) {
                 Picture(n)

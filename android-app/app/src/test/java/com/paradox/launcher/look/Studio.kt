@@ -72,6 +72,10 @@ object Studio {
 
     val out: File by lazy { File(System.getProperty("paradox.look.out") ?: "build/look").apply { mkdirs() } }
 
+    /** With PARADOX_WEAR=<folder> all pages are looked at in the look of a real game, else in our own sample's. */
+    val worn: File? = System.getenv("PARADOX_WEAR")?.let(::File)
+    val sample: File = worn ?: File("../../tools/skin/samples/lighthouse")
+
     /** An open screen. Time only goes on when [pass] says so. */
     class Shown(val view: View, val screen: Screen, private val clock: BroadcastFrameClock, private val touch: (MotionEvent) -> Unit = { view.dispatchTouchEvent(it) }) {
         /** One picture, [ms] later. [whole]: also what follows from it. Without that, the test stands between two pictures, where a press can come too. */
@@ -114,8 +118,9 @@ object Studio {
         fun picture(): Bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
         fun save(name: String, b: Bitmap = picture()): Bitmap { File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }; return b }
         /** New parts are only laid out when the screen is drawn. So it is drawn first, and a check that sees nothing at all is a mistake too. */
+        // The dots of pixel letters are whole ones, so a real look with coarse letters can lie a little below the size that all others need.
         fun check(b: Bitmap = picture(), look: Look = Look.HOUSE): List<String> =
-            ScreenCheck(view, screen.density * screen.units.scale, screen.units.tap) { 23.4f / (if (it == null) 1f else if (it == look.title) look.tallTitle else if (it == look.text) look.tall else 1f) }.run { problems(b) + if (heard == 0) listOf("nothing on the screen can be heard") else emptyList() }
+            ScreenCheck(view, screen.density * screen.units.scale, screen.units.tap) { 23.4f / (if (it == null) 1f else if (it == look.title) look.tallTitle else if (it == look.text) look.tall else 1f) }.run { problems(b).filterNot { worn != null && look.skin.pixel && "small letters" in it } + if (heard == 0) listOf("nothing on the screen can be heard") else emptyList() }
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
@@ -143,7 +148,8 @@ object Studio {
         fun push(x: Float, y: Float, toX: Float) = shown.push(x, y, toX)
         fun picture() = shown.picture()
         fun save(name: String) = shown.save(name)
-        fun check(b: Bitmap = picture(), look: Look = Look.HOUSE) = shown.check(b, look)
+        /** The launcher wears the game in front, on every page. */
+        fun check(b: Bitmap = picture(), look: Look = vm.shell.places.top.look) = shown.check(b, look)
 
         fun down(code: Int) { send(KeyEvent.ACTION_DOWN, code) }
         fun up(code: Int) { send(KeyEvent.ACTION_UP, code) }

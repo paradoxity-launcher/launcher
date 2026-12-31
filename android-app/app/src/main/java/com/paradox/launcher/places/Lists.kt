@@ -55,8 +55,7 @@ import com.paradox.launcher.skin.Look
 import kotlin.math.roundToInt
 
 /**
- * The list on top, as a list, a question or the window for a number. It wears what stands behind it, or the launcher's own look when it belongs
- * to the launcher. [tick] changes with what is known outside: a list always shows how things are now. [quiet]: something lies over it, and has the buttons.
+ * The list on top, as a list, a question or the window for a number. It wears what stands behind it. [tick] changes with what is known outside: a list always shows how things are now. [quiet]: something lies over it, and has the buttons.
  */
 @Composable
 internal fun BoxScope.Lists(lists: SheetController, look: Look, tick: Any? = null, quiet: Boolean = false) {
@@ -66,7 +65,7 @@ internal fun BoxScope.Lists(lists: SheetController, look: Look, tick: Any? = nul
     if (list == null) { LaunchedEffect(Unit) { lists.closeAll() }; return }
     val typing = open.typing
     val spec = typing?.let { t -> list.rows.firstOrNull { it.id == t.row }?.number }
-    CompositionLocalProvider(LocalSkin provides if (list.house) Look.HOUSE else look) {
+    CompositionLocalProvider(LocalSkin provides look) {
         // One that opens over another one must not take over how far that was scrolled.
         key(stack.size, typing != null) {
             when {

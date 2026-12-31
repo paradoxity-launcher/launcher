@@ -2,6 +2,7 @@
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
 package com.paradox.launcher.update
 
+import com.paradox.launcher.gpack.GpackReader
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -75,7 +76,9 @@ data class CatalogEntry(
     /** The disc its player brings, as it is printed on it. A disc finds its game by this. */
     val disc: String = "",
     /** What its player brings from a PC. "Islands 1.4" */
-    val copy: String = ""
+    val copy: String = "",
+    /** The game's own colour, 0 for none ([com.paradox.launcher.model.GameEntry.colour]). */
+    val colour: Int = 0
 ) {
     val isLauncher: Boolean get() = kind == LauncherUpdate.KIND
 
@@ -96,7 +99,18 @@ data class ArtRef(val path: String, val size: Long, val sha256: String) {
 data class Catalog(val serial: Long, val mirrors: List<String>, val entries: List<CatalogEntry>, val links: List<FeedLink> = emptyList(),
     /** Where players meet, once there is such a place. */ val network: com.paradox.launcher.social.NetAddress? = null,
     /** A newer list of open graphics drivers than the one in the app. */ val drivers: JSONObject? = null,
-    /** The address it came from just now. Empty for the one kept on the device. */ val from: String = "")
+    /** The address it came from just now. Empty for the one kept on the device. */ val from: String = "",
+    /** Games that are on their way. */ val soon: List<Soon> = emptyList())
+
+/** A game that is announced and can't be loaded yet. It is shown with the words "Coming soon". [notes]: one sentence about it. */
+data class Soon(val id: String, val title: String, val notes: String = "", val colour: Int = 0) {
+    companion object {
+        private val ID = Regex("[a-z0-9_-]{1,64}")
+        fun parse(a: org.json.JSONArray?): List<Soon> = if (a == null) emptyList() else List(a.length()) { a.optJSONObject(it) }
+            .mapNotNull { o -> o?.let { Soon(it.optString("id"), it.optString("title").trim().take(60), it.optString("notes").trim().take(200), GpackReader.colour(it.optString("colour"))) } }
+            .filter { ID.matches(it.id) && it.title.isNotEmpty() }.distinctBy { it.id }.take(8)
+    }
+}
 
 /** A publisher's link (signed with the catalog). Opened in the system browser, never fetched here. */
 data class FeedLink(val title: String, val url: String) {
@@ -339,6 +353,7 @@ class FeedClient(
                     group = g.optString("group"),
                     disc = g.optString("disc"),
                     copy = g.optString("copy"),
+                    colour = GpackReader.colour(g.optString("colour")),
                     variant = g.optString("variant"),
                     links = FeedLink.parse(g.optJSONArray("links")),
                     history = g.optJSONArray("history")?.let { a ->
@@ -356,7 +371,7 @@ class FeedClient(
                 )
             }
             return Catalog(j.optLong("serial", 0L), mirrors, entries, FeedLink.parse(j.optJSONArray("links")),
-                com.paradox.launcher.social.NetAddress.of(j.optString("network")), j.optJSONObject("drivers"))
+                com.paradox.launcher.social.NetAddress.of(j.optString("network")), j.optJSONObject("drivers"), soon = Soon.parse(j.optJSONArray("soon")))
         }
 
         fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)

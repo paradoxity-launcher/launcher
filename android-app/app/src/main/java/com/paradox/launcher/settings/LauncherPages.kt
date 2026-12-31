@@ -227,7 +227,7 @@ fun driverSheet(vm: ParadoxViewModel): Sheet {
         if (offered.isEmpty()) add(SheetRow("none", "Open drivers", DriverCatalog.noneReason(chip.kind, vm.deviceContext(st).gpuLabel), "None", stays = true, info = true))
         add(SheetRow("own", "Add a driver file", "A zip you got somewhere else. It runs inside your games, so only take one from people you trust.") { vm.pickDriver() })
         for (d in st.drivers.filter { !it.isStock }) add(SheetRow("drop:${d.id}", "Remove ${d.name}", "Games that use it go back to the system driver.", danger = true, sure = "Press again to remove") { vm.deleteDriver(d.id) })
-    }, start = 1 + st.drivers.indexOfFirst { it.id == now }.coerceAtLeast(0), house = true)
+    }, start = 1 + st.drivers.indexOfFirst { it.id == now }.coerceAtLeast(0))
 }
 
 /** Draws the same scene with every driver, and then says which one is the best here. Nothing changes until the player says so. */
@@ -261,14 +261,14 @@ fun finderSheet(vm: ParadoxViewModel, game: GameEntry? = null, f: DriverFinder =
         // Until all were tried the order stays, so that nothing jumps around while somebody reads.
         val lines = if (f.running) f.lines else f.lines.sortedByDescending { if (it.now == DriverFinder.Now.RIGHT) it.fps else 0.0 }
         for (l in lines) add(SheetRow("line:${l.id}", l.name, if (l.by.isEmpty()) "" else "By ${l.by}", state(l), inUse = !f.running && l.id == f.best, info = true, stays = true))
-    }, house = true)
+    })
 }
 
 private fun aboutRows(st: ParadoxUiState, vm: ParadoxViewModel): List<SettingRow> {
     val c = st.capabilities
     val made = "Made with"
     return listOfNotNull(
-        InfoRow("ver", "Paradox Launcher", BuildConfig.VERSION_NAME, "Games on your phone that look and feel like themselves."),
+        InfoRow("ver", "Paradox Launcher", BuildConfig.VERSION_NAME, if (BuildConfig.OWN) "Your own build. It also starts games nobody signed, so keep it for yourself. It doesn't update by itself." else "Games on your phone that look and feel like themselves."),
         InfoRow("tier", "Your device", phoneClass(st.tier), if (st.settings.deviceClass != null) "Set in Developer options. Yours is: ${phoneClass(c.detectedTier)}." else "Used for Auto and for the estimates."),
         InfoRow("gpu", "GPU", c.gpuFamily, c.gpuRenderer),
         InfoRow("soc", "Chip", c.socLabel.ifBlank { "Unknown" }, "${c.cpuCores} cores" + (c.cpuMaxGhz?.let { ", up to %.2f\u00a0GHz".format(Locale.US, it) } ?: "") + "."),

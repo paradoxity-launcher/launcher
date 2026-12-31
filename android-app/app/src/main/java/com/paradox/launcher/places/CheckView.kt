@@ -20,28 +20,28 @@ import com.paradox.launcher.shell.LocalRoom
 import com.paradox.launcher.shell.LocalUnits
 import com.paradox.launcher.shell.WhatButtonsDo
 import com.paradox.launcher.skin.LocalSkin
-import com.paradox.launcher.skin.Look
 import com.paradox.launcher.skin.SignNames
 import com.paradox.launcher.skin.SignSet
 import com.paradox.launcher.ui.buttons.PadButton
-import com.paradox.launcher.ui.theme.ParadoxTokens.House
 
 /**
  * The controller check, in one picture: which signs are on the buttons, and one press that shows how this device counts them.
  *
- * It belongs to the launcher and looks like it. Nobody knows yet what the buttons do, so every press is an answer here (input/ControllerCheck).
+ * It wears the look of the game in front, with that game's own signs. Nobody knows yet what the buttons do, so every press is an answer here
+ * (input/ControllerCheck).
  */
 @Composable
 internal fun CheckView(check: ControllerCheckState, pick: (Int) -> Unit, skip: () -> Unit) {
     val units = LocalUnits.current
     val room = LocalRoom.current
+    val look = LocalSkin.current
     val set = SignSet.of(check.style)
     val style = check.style
-    CompositionLocalProvider(LocalSkin provides Look.HOUSE, LocalHands provides Hands(set, LocalHands.current.touch)) {
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(room) }.pointerInput(Unit) { detectTapGestures { } }) {
+    CompositionLocalProvider(LocalHands provides Hands(set, LocalHands.current.touch)) {
+        Box(Modifier.fillMaxSize().drawBehind { wall(look, look.picture(look.skin.pages.settings), null, room) }.pointerInput(Unit) { detectTapGestures { } }) {
             Row(Modifier.padding(start = 64.dp, end = 64.dp, top = 24.dp).fillMaxWidth().height(units.tall(80).dp), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) {
                 Words("Controller check", letter = Letter.PAGE, lines = 1)
-                Words(check.name, Modifier.weight(1f), ink = House.dim, lines = 2, align = TextAlign.End)
+                Words(check.name, Modifier.weight(1f), ink = look.skin.colours.dim, lines = 2, align = TextAlign.End)
             }
             Column(Modifier.align(Alignment.TopCenter).padding(top = if (units.short) 118.dp else 148.dp).width(760.dp), Arrangement.spacedBy(if (units.short) 14.dp else 22.dp)) {
                 Words("1. Which picture matches the buttons on your controller?")

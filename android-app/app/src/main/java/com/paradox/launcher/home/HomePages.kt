@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 import com.paradox.launcher.DiscBuild
 import com.paradox.launcher.ParadoxUiState
 import com.paradox.launcher.library.OwnArt
+import com.paradox.launcher.library.Shelf
 import com.paradox.launcher.model.GameEntry
 import com.paradox.launcher.model.formatByteSize
 import com.paradox.launcher.saves.CloudMark
@@ -48,7 +49,9 @@ data class HomePage(
     /** Its look is there, whether the game can be played or not. */
     val look: Boolean = false,
     /** False: the page only shows a game that is not on this device. */
-    val here: Boolean = true
+    val here: Boolean = true,
+    /** The game's own colour, 0 for none. Without a picture its page gets light in it. */
+    val colour: Int = 0
 ) {
     val own: Boolean get() = id == OWN
     val ready: Boolean get() = why == null
@@ -85,30 +88,43 @@ object HomePages {
         else -> "${seconds / 3600}${STAY}h${STAY}${seconds % 3600 / 60}${STAY}min"
     }
 
+    /** The row shows games that aren't here only while there are few. With more of them the rest waits in Add a game. */
+    private const val OFFERED = 6
+
     /**
-     * What is in the row: everything on this device, and what is on its way here. The rest of the games list waits in Add a game.
-     * What was played last is in front. Of the others one with a look of its own comes first: it is the first thing somebody sees. A file that was never played
-     * and can't be stands behind all others.
+     * The player's games: everything on this device and what is on its way here. What was played last is in front. Of the others one with a look of its own
+     * comes first: it is the first thing somebody sees. A file that was never played and can't be stands behind all others.
      */
     fun inRow(games: List<GameEntry>, u: UpdatesState): List<GameEntry> =
         games.filter { !it.remote || it.id == u.running || it.id in u.waiting || it.id in u.resumable || it.id in u.troubles }
             .sortedWith(compareByDescending<GameEntry> { it.lastPlayedEpochMs }.thenBy { !it.remote && (it.refusal.isNotBlank() || it.archiveOnly) }.thenBy { it.looks.isEmpty() }.thenBy { it.title.lowercase(Locale.ROOT) }.thenBy { it.id })
 
     /**
+     * What stands behind them in the row: the other games of the list, and the announced ones last.
+     */
+    fun offered(games: List<GameEntry>, mine: List<GameEntry>): List<GameEntry> {
+        val here = mine.mapTo(HashSet()) { it.groupKey }
+        return games.filter { it.remote && it.groupKey !in here }.sortedWith(compareBy<GameEntry> { it.soon }.thenBy { it.title.lowercase(Locale.ROOT) }).take(OFFERED)
+    }
+
+    /**
      * [games]: one of each, the version the player picked. [word]: what a game calls its achievements.
      * The last page is the launcher's own. It is always there. Without any game the ones the launcher has a look for stand before it, so nobody starts in an empty room.
      */
     fun of(st: ParadoxUiState, games: List<GameEntry> = st.allGames, word: (GameEntry) -> Word = { Word.ACHIEVEMENTS }): List<HomePage> {
-        val row = inRow(games, st.updates)
-        return (if (row.isEmpty()) st.showcase.map { shown(it, games, st) } else row.map { game(it, st, word(it)) }) + own(st, row.size)
+        val mine = inRow(games, st.updates)
+        val row = mine + offered(games, mine)
+        // Nobody can load anything before the launcher may use the folder of the games. So that comes first.
+        val pages = row.map { if (st.storageMissing && it.remote) shown(it, st) else game(it, st, word(it)) }
+        val more = if (mine.any { !it.remote }) emptyList() else st.showcase.filter { s -> row.none { it.id == s.id || it.title.equals(s.title, ignoreCase = true) } }.map { shown(it, st) }
+        return pages + more + own(st, mine.size)
     }
 
-    /** A page for a game that is not here. It says so, and has the way to a game. When the games list has this one, it can be loaded right away. */
-    private fun shown(g: GameEntry, games: List<GameEntry>, st: ParadoxUiState): HomePage {
+    /** A page for a game that is not here and that the games list doesn't have. It says so, and has the way to a game. */
+    private fun shown(g: GameEntry, st: ParadoxUiState): HomePage {
         val add = HomeButton(HomeDo.ADD, "Add a game"); val settings = HomeButton(HomeDo.LAUNCHER, "Settings")
-        val page = HomePage(g.id, g.title, emptyList(), build = g.wears, group = g.groupKey, look = true, here = false)
+        val page = HomePage(g.id, g.title, emptyList(), cover = g.coverImagePath, back = g.fanartImagePath, build = g.wears, group = g.groupKey, look = g.looks.isNotEmpty(), here = false, colour = g.colour)
         if (st.storageMissing) return page.copy(buttons = listOf(HomeButton(HomeDo.ACCESS, "Allow file access"), add, settings), why = HomeLine("Paradox can't see your games yet."))
-        games.firstOrNull { it.remote && it.id == g.id }?.let { return game(it, st, Word.ACHIEVEMENTS) }
         return page.copy(buttons = listOf(add, HomeButton(HomeDo.FRIENDS, "Friends"), settings), why = HomeLine("Not on this device yet."))
     }
 
@@ -120,7 +136,9 @@ object HomePages {
     private fun game(g: GameEntry, st: ParadoxUiState, word: Word): HomePage {
         val waits = waiting(g, st)
         val page = HomePage(g.id, g.title, emptyList(), logo = g.logoImagePath, back = g.fanartImagePath, cover = g.coverImagePath, build = g.wears, group = g.groupKey,
-            look = g.looks.isNotEmpty() && g.refusal.isBlank())
+            look = g.looks.isNotEmpty() && g.refusal.isBlank(), colour = g.colour)
+        // Only announced: there is nothing to choose for it yet.
+        if (g.soon) return page.copy(buttons = listOf(waits!!.first), why = waits.second, here = false)
         if (waits != null) return page.copy(buttons = listOf(waits.first, HomeButton(HomeDo.OPTIONS, "Options")), why = waits.second)
         val goals = g.achievements
         val together = g.multiplayer?.takeIf { it.maxPlayers > 1 }
@@ -147,6 +165,7 @@ object HomePages {
         val disc = st.discBuild?.takeIf { it.gameId == g.id }
         val again = u.forGame(g.id)
         return when {
+            g.soon -> HomeButton(HomeDo.NOTHING, Shelf.SOON) to HomeLine(g.synopsis.ifBlank { Shelf.SOON_LONG })
             disc != null -> disc(disc)
             // A changed copy is never started. When the games list has it, the original is one press away.
             g.refusal.isNotBlank() && !g.remote -> {

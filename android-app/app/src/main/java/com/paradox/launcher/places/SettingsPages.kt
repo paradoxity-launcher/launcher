@@ -13,7 +13,6 @@ import com.paradox.launcher.parts.TabName
 import com.paradox.launcher.settings.SectionId
 import com.paradox.launcher.settings.SettingRow
 import com.paradox.launcher.settings.SettingsSection
-import com.paradox.launcher.skin.PageArt
 
 /** A game's settings, in its look. Over the running game a held button shows the game, so that a change can be seen at once. */
 class GameSettings(around: Around, start: SectionId? = null, credits: () -> CreditList? = { null }, visit: (String) -> Unit = {}, pages: () -> List<SettingsSection>) :
@@ -32,7 +31,6 @@ class GameSettings(around: Around, start: SectionId? = null, credits: () -> Cred
     @Composable override fun BoxScope.Things() { if (naming) makers.Cards(at, grid(), columns, { chosen(it) }, ::tap) else Lined() }
     @Composable override fun ColumnScope.Side() { if (naming) with(makers) { Side(at) } else Meaning() }
 
-    override val wall get() = PageArt::settings
     override val bright get() = peek
     override val hints get() = when {
         naming -> listOfNotNull(Hint(Act.TAB_RIGHT, "Next page"), if (makers.long) Hint(Act.FAR_DOWN, "Next letter") else null, makers.verb(at)?.let { Hint(Act.YES, it) }, Hint(Act.BACK, "Back"))

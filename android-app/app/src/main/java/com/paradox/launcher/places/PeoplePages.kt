@@ -40,7 +40,6 @@ import com.paradox.launcher.settings.SectionId
 import com.paradox.launcher.settings.SettingRow
 import com.paradox.launcher.settings.SettingsSection
 import com.paradox.launcher.skin.LocalSkin
-import com.paradox.launcher.skin.PageArt
 import com.paradox.launcher.social.Being
 import com.paradox.launcher.social.FriendCard
 import com.paradox.launcher.social.FriendCards
@@ -180,7 +179,6 @@ class TogetherPage(around: Around, private val work: SeatWork?, friends: FriendW
     fun friends() { if (seated) flip(1); if (count > 0) choose(0) }
 
     override val name get() = "together"
-    override val wall get() = PageArt::settings
     override val title get() = if (work == null) "Friends" else ""
     override val tabs get() = if (work == null) emptyList() else listOf(TabName("Play together"), folk.tab)
     override val count get() = if (seated) all else folk.cards.size

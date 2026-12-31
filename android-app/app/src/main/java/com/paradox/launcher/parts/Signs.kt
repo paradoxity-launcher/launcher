@@ -113,16 +113,16 @@ internal fun signOf(act: Act, set: SignSet): String? {
 fun Sign(name: String, modifier: Modifier = Modifier, high: Int = House.signSize, ink: Color = LocalSkin.current.skin.colours.ink, paper: Color = House.room) {
     val look = LocalSkin.current
     val sheet = look.skin.signs
-    val box = sheet?.at?.get(name)
-    val picture = look.picture(sheet?.file)
     val shapes = LocalHands.current.shapes && (name == "n_START" || name == "n_SELECT")
-    if (sheet == null || box == null || picture == null || shapes) return PlainSign(name, modifier, high * 0.84f, ink, paper, shapes)
+    val box = sheet?.at?.get(if (!shapes) name else if (name == "n_START") SignNames.START_SHAPE else SignNames.SELECT_SHAPE)
+    val picture = look.picture(sheet?.file)
+    if (sheet == null || box == null || picture == null) return PlainSign(name, modifier, high * 0.84f, ink, paper, shapes)
     val density = LocalDensity.current
     // Pixel art keeps whole dots: three units each, two where the sign is small.
-    val k = if (look.skin.pixel) density.dot(if (high < 40) 2f else 3f) / density.density else high / sheet.high.toFloat()
+    val k = if (sheet.dots) density.dot(if (high < 40) 2f else 3f) / density.density else high / sheet.high.toFloat()
     Box(modifier.size((box.wide * k).dp, (sheet.high * k).dp).drawBehind {
         drawImage(picture, IntOffset(box.x, box.y), IntSize(box.wide, sheet.high), dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-            filterQuality = if (look.skin.pixel) FilterQuality.None else FilterQuality.Medium)
+            filterQuality = if (sheet.dots) FilterQuality.None else FilterQuality.Medium)
     })
 }
 

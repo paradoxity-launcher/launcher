@@ -16,6 +16,7 @@ import com.paradox.launcher.saves.CloudDoor
 import com.paradox.launcher.saves.CloudGame
 import com.paradox.launcher.saves.CloudMark
 import com.paradox.launcher.saves.CloudSaves
+import com.paradox.launcher.saves.RunnerSaves
 import com.paradox.launcher.saves.SaveKey
 import com.paradox.launcher.saves.SaveVault
 import com.paradox.launcher.sheet.Sheet
@@ -25,13 +26,13 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
-import kotlinx.coroutines.async
-import com.paradox.launcher.saves.RunnerSaves
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -234,6 +235,24 @@ class SavesLook {
         a.vm.saves.ask(id) { started++ }; a.play(1200); a.answer("later"); a.until("it starts without an answer") { started == 1 }; assertEquals("level 3", a.file(id).readText())
         a.vm.saves.open(id); a.play(1200); a.answer("theirs"); a.says("You go on from the cloud."); assertEquals("level 9", a.file(id).readText()); assertEquals(CloudMark.SAVED, a.mark(id))
         assertEquals("", wrong.distinct().joinToString("\n"))
+    }
+
+    /** Worlds that are too big for the cloud: online, with an account, and the server still gets nothing. */
+    @Test fun aGameThatStaysHere() {
+        val to = NetAddress.of(System.getenv("PARADOX_NET")); assumeTrue(to != null)
+        val g = tower.copy(cloud = """{"folder":"instance/cloud","each":"worlds","card":"world.json","off":true}"""); val id = g.id; val a = start(Screen.HANDHELD, g)
+        a.vm.people.ready(ParadoxId.create("stays" + System.nanoTime() % 100_000))
+        val dir = a.vm.saveVault().saveDir(id)
+        File(dir, "instance/saves/Home/region.bin").run { parentFile!!.mkdirs(); writeBytes(ByteArray(200_000)) }
+        File(dir, "instance/cloud/worlds/a/land.bin").run { parentFile!!.mkdirs(); writeText("one"); File(parentFile, "world.json").writeText("""{"name":"Home"}""") }
+        a.state { it.copy(updates = it.updates.copy(catalog = Catalog(1, emptyList(), emptyList(), emptyList(), to))) }
+        a.vm.inFront = true; a.vm.people.screen(true); a.until("it is online") { a.vm.uiState.value.social.open }
+        a.vm.onGameSessionEnded(id); a.until("the small backup is made here") { a.vm.uiState.value.saveInfo[id]?.backups == 1 }
+        runBlocking { a.vm.saves.cloud.go(id) }; a.vm.saves.cloud.look(id); a.play(3000)
+        assertEquals("the server holds nothing", emptyList<String>(), runBlocking { a.vm.people.shelf()!!.use { s -> s.all().map { it.game } } })
+        assertEquals("nor is the game told where the cloud is", "", a.vm.saves.forRunner(id))
+        a.vm.saves.open(id); assertEquals("They stay on this device. Its worlds are too big for the cloud.", a.sheet().text)
+        assertEquals(listOf("now", "older", "file"), a.sheet().rows.map { it.id }); a.look("stays_here", Screen.HANDHELD)
     }
 
     /** A game whose big worlds stay here, and small copies of the new ones go up: what its windows say, and that the question names the world. */

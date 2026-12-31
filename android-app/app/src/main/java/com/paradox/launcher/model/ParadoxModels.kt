@@ -353,14 +353,20 @@ data class GameEntry(
     val variant: String = "",
     /** Listed by the update feed but not installed: a pale cover whose hub offers Download. */
     val remote: Boolean = false,
+    /** The games list only announces it. It is [remote], and nothing can be loaded yet. */
+    val soon: Boolean = false,
+    /** The game's own colour (`touch_accent`), for its page and its cover while there is no picture. 0: it has none. */
+    val colour: Int = 0,
     /** port.json `requires_disc` (JSON): the game's files come from the player's own disc image. */
     val requiresDisc: String = "",
     /** `requires_copy` of the pack: the game is made of the player's own copy, gathered on a PC (the kit's docs/GAME.md). */
     val requiresCopy: String = "",
-    /** `cloud` of the pack: "off" when its saves are too big for that (the kit's docs/GAME.md). */
+    /** `cloud` of the pack: "off" when its saves are too big for that, or `"off": true` beside the folder with the small ones for the backups on the device (the kit's docs/GAME.md). */
     val cloud: String = "",
     /** From port.json `needs`: the memory of a device the game was made for, and the room it takes to unpack itself. 0: it says nothing. */
     val needsMemoryGb: Int = 0,
+    /** How long its first start takes, in seconds. 0: nobody said. */
+    val startSeconds: Int = 0,
     val needsRoomMb: Int = 0,
     /** There is a file with that copy, and nobody has compared it with this version of the game yet. */
     val copyUnsure: Boolean = false,
@@ -395,7 +401,7 @@ data class GameEntry(
         else -> ""
     }
     /** Its saves are too big for the cloud. */
-    val cloudOff: Boolean get() = cloud == "off"
+    val cloudOff: Boolean by lazy { cloud == "off" || cloud.startsWith("{") && runCatching { org.json.JSONObject(cloud).optBoolean("off") }.getOrDefault(false) }
     /** What of its saves goes to the cloud. Null: all of them. */
     val cloudIn: com.paradox.launcher.saves.SaveScope? get() = com.paradox.launcher.saves.SaveScope.of(cloud)
     /** What the player should know about that, in the game's words. */

@@ -59,6 +59,7 @@ import com.paradox.launcher.runner.StartProblem
 import com.paradox.launcher.runner.TouchEditor
 import com.paradox.launcher.runner.TouchEditorScreen
 import com.paradox.launcher.runner.TouchPlaces
+import com.paradox.launcher.runner.TouchSkin
 import com.paradox.launcher.runner.controlsFor
 import com.paradox.launcher.runner.placed
 import com.paradox.launcher.settings.DeviceContext
@@ -159,7 +160,7 @@ class OverLook : PagesLookBase() {
         val shown: Studio.Shown
         init {
             over.look = look; over.menu = menu; over.playing = true; over.handle = screen.touch
-            over.stop = { sheets.open { Leaving.stop(null, sheets::back) { done += "stop" } } }
+            over.stop = { sheets.open { Leaving.stop(null, over.began, sheets::back) { done += "stop" } } }
             val hands = Hands(SignSet.XBOX, screen.touch)
             shown = Studio.show(screen) { Box(Modifier.fillMaxSize().background(Color(Bright))) { OverGameView(over, hands, calm = false) } }
         }
@@ -202,6 +203,11 @@ class OverLook : PagesLookBase() {
         over.counter = true; over.fps = 60
         val wrong = look("over_playing").toMutableList()
         assertTrue(shown.said("60"))
+        // A game with something in that corner names a free place, or says that there is none.
+        over.speed = PortTouchLayout.parse("""{"speed":{"x":136,"y":44},"own":true}""")?.speed; shown.play(100)
+        shown.words("60").let { (x, y) -> assertTrue("right of 136 dp: $x", x > 136 / screen.units.scale); assertEquals(44 / screen.units.scale, y, 2f) }
+        over.speed = PortTouchLayout.parse("""{"speed":false,"own":true}""")?.speed; shown.play(100)
+        assertFalse(shown.said("60")); over.speed = null
         menu.hails.say(Hailed(seat = 1, title = "Player 2 is in", text = "DualSense Wireless Controller"))
         wrong += look("over_seat")
         assertFalse("the counter makes room", shown.said("60"))
@@ -283,6 +289,20 @@ class OverLook : PagesLookBase() {
         wrong
     }
 
+    /** Something in the game takes long, like opening a world: the same picture again, and what is loading in the game's own words. */
+    @Test fun aLongLoad() {
+        val wrong = ArrayList<String>()
+        for (screen in Screen.all) {
+            val g = Game(screen, worn); g.over.began = true; g.over.words = "Opening your world"; g.over.loads = { 0.62f }; g.over.playing = false
+            wrong += g.look("over_load")
+            assertTrue("it says what loads", g.shown.said("Opening your world"))
+            assertFalse("nobody plays, so there is no speed", g.shown.said("60"))
+            g.over.stop(); wrong += g.look("over_load_stop"); g.sheets.closeAll()
+            g.over.playing = true; g.shown.play(400); assertFalse("it goes when the game says so", g.shown.said("Opening your world"))
+        }
+        assertEquals("", wrong.joinToString("\n"))
+    }
+
     /** A game without a look of its own gets the launcher's. */
     @Test fun inTheLaunchersOwnLook() {
         val g = Game(Screen.PHONE, Look.HOUSE); g.over.playing = false; g.over.loads = { 0.4f }
@@ -310,11 +330,11 @@ class OverLook : PagesLookBase() {
             editor.open(own.controlsFor(w, h), w, h, TouchPlaces())
             val shown = Studio.show(screen) {
                 Box(Modifier.fillMaxSize().background(Color(Bright))) {
-                    TouchEditorScreen(editor, Hands(SignSet.XBOX, screen.touch), calm = false) { PortTouchControls(own.placed(it, w, h, all = true), null, true, false, {}, { _, _ -> }, { _, _ -> }, {}) }
+                    TouchEditorScreen(editor, Hands(SignSet.XBOX, screen.touch), calm = false, dressed) { PortTouchControls(own.placed(it, w, h, all = true), null, true, false, {}, { _, _ -> }, { _, _ -> }, {}) }
                 }
             }
-            // Words of the game itself are its own business.
-            fun look(name: String) = "${name}_${screen.name}".let { n -> shown.check(shown.save(n)).filterNot { "\"Jump\"" in it || "\"Hit\"" in it || "\"Menu\"" in it && "small letters" in it }.map { "$n: $it" } }
+            // Words of the game itself are its own business. The bar may lie on its buttons, only never on the chosen one.
+            fun look(name: String) = "${name}_${screen.name}".let { n -> shown.check(shown.save(n), dressed).filterNot { "\"Jump\"" in it || "\"Hit\"" in it || "\"Menu\"" in it && ("small letters" in it || name == "move") }.map { "$n: $it" } }
             editor.hide(); shown.play(300); wrong += look("move")
             editor.pick(editor.state.value!!.controls.first { it.menu }.key); shown.play(300)
             wrong += look("move_menu"); editor.hide(); assertEquals(1, stays)
@@ -332,14 +352,31 @@ class OverLook : PagesLookBase() {
         val raw = RawTouches { finger, what, x, y, _ -> got += "$finger $what ${x.roundToInt()} ${y.roundToInt()}" }
         var there by mutableStateOf(true)
         var own by mutableStateOf(pad(w, h))
+        var skin by mutableStateOf<TouchSkin?>(null)
         var held = 0
+        var guide = 0
         val shown = Studio.show(screen) {
-            Box(Modifier.fillMaxSize()) { if (there) OpenScreen(raw); PortTouchControls(own, null, true, false, { held = it }, { _, _ -> }, { _, _ -> }, {}) }
+            Box(Modifier.fillMaxSize()) { if (there) OpenScreen(raw); PortTouchControls(own, skin, true, false, { held = it }, { _, _ -> }, { _, _ -> }, { guide++ }) }
         }
         fun finger(what: Int, x: Float, y: Float) { val k = screen.units.scale; shown.finger(what, x / k, y / k); shown.play(32) }
         val (jx, jy) = w - 55 to h - 55
         finger(MotionEvent.ACTION_DOWN, 300f, 90f); finger(MotionEvent.ACTION_UP, 300f, 90f); heard("0 1 300 90", "0 3 300 90")
         finger(MotionEvent.ACTION_DOWN, jx, jy); assertEquals(4096, held); finger(MotionEvent.ACTION_MOVE, 300f, 90f); finger(MotionEvent.ACTION_UP, 300f, 90f); heard(); assertEquals(0, held)
+        // A finger beside a button is the game's, however small the button is. The launcher's own one is only 36 dp.
+        val before = own
+        own = PortTouchLayout.parse("""{"touch":true,"controls":[{"x":200,"y":60,"w":36,"h":36,"guide":true,"label":"Menu"}]}""")!!; shown.play(64)
+        for ((x, y) in listOf(197f to 78f, 239f to 78f, 218f to 57f, 218f to 99f)) { finger(MotionEvent.ACTION_DOWN, x, y); finger(MotionEvent.ACTION_UP, x, y); heard("0 1 ${x.roundToInt()} ${y.roundToInt()}", "0 3 ${x.roundToInt()} ${y.roundToInt()}") }
+        // A round one has no corners, whatever box it stands in. (218, 78) is its middle, (204, 64) lies in the box but not on the picture.
+        val art = java.io.File.createTempFile("round", ".png")
+        android.graphics.Bitmap.createBitmap(100, 100, android.graphics.Bitmap.Config.ARGB_8888).let { b ->
+            android.graphics.Canvas(b).drawCircle(50f, 50f, 50f, android.graphics.Paint().apply { color = -1; isAntiAlias = true })
+            art.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        skin = TouchSkin.load(art.path, """{"scale":1,"margin":0,"pictures":{"disc":[0,0,100,100]}}""")!!
+        own = PortTouchLayout.parse("""{"touch":true,"controls":[{"x":200,"y":60,"w":36,"h":36,"bits":4096,"picture":"disc"}]}""")!!; shown.play(64)
+        finger(MotionEvent.ACTION_DOWN, 218f, 78f); assertEquals(4096, held); finger(MotionEvent.ACTION_UP, 218f, 78f); assertEquals(0, held); heard()
+        finger(MotionEvent.ACTION_DOWN, 203f, 63f); assertEquals(0, held); finger(MotionEvent.ACTION_UP, 203f, 63f); heard("0 1 203 63", "0 3 203 63")
+        own = before; skin = null; shown.play(64); assertEquals(0, guide)
         // It began on the open screen: over a button and with other buttons it is still the game's.
         finger(MotionEvent.ACTION_DOWN, 300f, 90f); finger(MotionEvent.ACTION_MOVE, jx, jy); assertEquals(0, held)
         own = own.copy(controls = own.controls.take(1)); shown.play(64)

@@ -36,6 +36,7 @@ import com.paradox.launcher.media.ArtBitmapCache
 import com.paradox.launcher.model.GameEntry
 import com.paradox.launcher.moments.Moments
 import com.paradox.launcher.parts.Act
+import com.paradox.launcher.parts.CoverScene
 import com.paradox.launcher.places.AccountPage
 import com.paradox.launcher.places.AddPage
 import com.paradox.launcher.places.Around
@@ -225,8 +226,8 @@ class Shell(private val vm: ParadoxViewModel, app: Application, private val pref
     private fun game(id: String): GameEntry? = known.allGames.firstOrNull { it.id == id }
     private val moments = Moments(File(app.filesDir, "moments"))
 
-    /** What the launcher's own pages get. */
-    private val ours = Around(feel, vm.sheets, { places.go(it) }, ::up)
+    /** What the launcher's own pages get. They wear the look of the game in front, like everything else. */
+    private val ours = Around(feel, vm.sheets, { places.go(it) }, ::up, { home.look }, { home.art.news; home.page?.let { home.art.scene(it.id)?.soft } })
     /** What a page of this game gets. It wears the look of the game, as long as that can be played. */
     private fun around(id: String) = Around(feel, vm.sheets, { places.go(it) }, ::up, { home.pages.firstOrNull { it.id == id }?.let(home::lookOf) ?: Look.HOUSE }, { home.art.news; home.art.scene(id)?.soft }, game = id)
     /** One step up. Something on the page can end before the page does. */
@@ -327,12 +328,12 @@ class Shell(private val vm: ParadoxViewModel, app: Application, private val pref
     /** The games of the row. */
     private val row by derivedStateOf { HomePages.inRow(vm.onePerGame(known.allGames), known.updates) }
     /** Every game of the games list, what is missing here first. */
-    private val offers by derivedStateOf { Shelf.catalog(known, vm.onePerGame(known.allGames), row) }
+    private val offers by derivedStateOf { Shelf.catalog(known, vm.onePerGame(known.allGames), row, ::sceneOf) }
     /** How many games there are to add. */
     val missing: Int get() = Shelf.missing(offers)
 
     private val shelf = object : ShelfWork {
-        override val tiles by derivedStateOf { Shelf.library(known, row) { worn(it.id, it.wears).skin.word.many } }
+        override val tiles by derivedStateOf { Shelf.library(known, row, ::sceneOf) { worn(it.id, it.wears).skin.word.many } }
         override val games get() = row.size
         override val filter get() = known.activeFilter
         override val sort get() = known.activeSort
@@ -351,10 +352,13 @@ class Shell(private val vm: ParadoxViewModel, app: Application, private val pref
     fun adding() = places.go(AddPage(ours) { addRows(vm) })
     fun catalog() = places.go(CatalogPage(ours, { offers }, { known.updates.checking }, ::fetch) { vm.checkForUpdates(true) })
 
+    /** A game without a cover shows its own background and logo instead, or light in its colour. */
+    private fun sceneOf(g: GameEntry): CoverScene? = CoverScene.of(worn(g.id, g.wears), g.colour)
+
     /** From the games list: to that game, and it loads there when it isn't here yet. */
     private fun fetch(id: String) {
         val mine = row.firstOrNull { it.groupKey == game(id)?.groupKey }
-        if (mine == null) vm.load(listOf(id))
+        if (mine == null && game(id)?.soon != true) vm.load(listOf(id))
         go(mine?.id ?: id)
     }
 

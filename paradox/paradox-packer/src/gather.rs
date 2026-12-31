@@ -248,7 +248,6 @@ pub fn pack(needs: &Needs, look: &Look, out: &Path, progress: Progress, cancel: 
             Ok(Listed { path: path.clone(), size, blake3 })
         };
         let mut all: Vec<Listed> = files.par_iter().filter(|f| c.under.iter().any(|u| f.0.starts_with(u.as_str()))).map(one).collect::<Result<_, _>>().map_err(|e| if cancel.load(Relaxed) { "Stopped.".into() } else { e.to_string() })?;
-        all.extend(c.with.iter().cloned());
         all.sort();
         files.push((c.path.clone(), Body::Bytes(serde_json::to_vec(&all).map_err(|e| e.to_string())?)));
     }
@@ -307,7 +306,7 @@ mod tests {
             files: [("mc/libraries/x/core.jar".to_string(), need(b"core")), ("instance/mods/a.jar".to_string(), need(b"aaa")), ("instance/mods/b.jar".to_string(), need(b"bbb"))].into(),
             free: vec![Free { under: "instance/config/".into(), kinds: vec!["toml".into()], most: 100, not: vec!["off_*".into()] }],
             edits: vec![Edit { path: "instance/config/a.toml".into(), lines: [("speed =".into(), "speed = 9".into())].into(), ..Default::default() }],
-            contents: Some(Contents { path: "port/all.json".into(), under: vec!["instance/".into()], with: vec![Listed { path: "instance/ours.jar".into(), size: 1, blake3: "aa".into() }] }),
+            contents: Some(Contents { path: "port/all.json".into(), own: "port/ours.json".into(), under: vec!["instance/".into()] }),
             assets: vec![Assets { index: "mc/assets/i.json".into(), objects: "mc/assets/o/".into(), most: 99 }],
             ..Default::default()
         };
@@ -334,7 +333,7 @@ mod tests {
         let vfs = paradox_core::ParadoxVfs::open_data(&out, None).unwrap();
         assert_eq!(vfs.read_all("instance/config/a.toml").unwrap(), b"speed = 9\n");
         let all: Vec<Listed> = serde_json::from_slice(&vfs.read_all("port/all.json").unwrap()).unwrap();
-        assert_eq!(all.iter().map(|l| (l.path.as_str(), l.size)).collect::<Vec<_>>(), [("instance/config/a.toml", 10), ("instance/mods/a.jar", 3), ("instance/mods/b.jar", 3), ("instance/ours.jar", 1)]);
+        assert_eq!(all.iter().map(|l| (l.path.as_str(), l.size)).collect::<Vec<_>>(), [("instance/config/a.toml", 10), ("instance/mods/a.jar", 3), ("instance/mods/b.jar", 3)]);
         assert_eq!(all[0].blake3, blake3::hash(b"speed = 9\n").to_hex().as_str());
         assert!(!vfs.exists("instance/mods/mine.jar") && !vfs.exists("instance/saves/world/level.dat"));
         assert_eq!(std::fs::read_dir(work.path()).unwrap().count(), 4, "nothing half is left");

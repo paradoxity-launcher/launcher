@@ -72,7 +72,7 @@ fun ShellView(shell: Shell, st: ParadoxUiState, vm: ParadoxViewModel) {
             }
             Behind(typing, Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize()) { Lists(vm.sheets, shell.places.top.look, st, quiet = typing) } }
             if (typing) CompositionLocalProvider(LocalSkin provides shell.places.top.look) { KeyboardWindow(vm.keyboard) }
-            News(shell, st, vm)
+            CompositionLocalProvider(LocalSkin provides shell.places.top.look) { News(shell, st, vm) }
             shell.start?.let { StartPicture(it) }
             shell.going?.let { Going(it.title, shell.goesIn) }
         }

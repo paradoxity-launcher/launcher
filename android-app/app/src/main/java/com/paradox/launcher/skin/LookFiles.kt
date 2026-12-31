@@ -15,7 +15,8 @@ internal class LookFiles(private val root: File, private val take: (pack: String
 
     /**
      * [games]: every game that is there, and where its look can come from, the best first. Says what each one wears: the first that is signed and whole.
-     * So a file that is not takes nothing away from a game that brings a look itself. [tidy]: what belongs to no game, or is no longer worn, goes.
+     * So a file that is not takes nothing away from a game that brings a look itself. One that is only [Skin.partial] stands back behind every whole one.
+     * [tidy]: what belongs to no game, or is no longer worn, goes.
      * Not for the main thread.
      */
     @Synchronized
@@ -29,11 +30,19 @@ internal class LookFiles(private val root: File, private val take: (pack: String
         val home = File(root, SkinPlace.safe(id))
         fun place(one: LookSource) = File(home, SkinPlace.safe(one.build))
         var copied = false
-        val worn = from.firstOrNull { one -> one.build.isNotBlank() && (File(place(one), SkinPlace.FILE).isFile || copy(id, one, place(one)).also { copied = it }) }
-        // The version before stays until the next time: the page that is open may still read from it.
-        if (tidy && !copied) home.listFiles()?.filter { it != worn?.let(::place) && it.name != DEV }?.forEach { it.deleteRecursively() }
+        var partly: LookSource? = null
+        val whole = from.firstOrNull { one ->
+            val there = one.build.isNotBlank() && (File(place(one), SkinPlace.FILE).isFile || copy(id, one, place(one)).also { if (it) copied = true })
+            if (there && partial(id, place(one))) { if (partly == null) partly = one; false } else there
+        }
+        val worn = whole ?: partly
+        // The version before stays until the next time: the page that is open may still read from it. A partial one stays too: whether it is one can only be read in it.
+        val kept = listOfNotNull(whole, partly).map(::place)
+        if (tidy && !copied) home.listFiles()?.filter { it !in kept && it.name != DEV }?.forEach { it.deleteRecursively() }
         return worn
     }
+
+    private fun partial(id: String, place: File): Boolean = runCatching { SkinReader.read(id, File(place, SkinPlace.FILE).readText())?.partial }.getOrNull() == true
 
     private fun copy(id: String, from: LookSource, place: File): Boolean {
         val file = File(from.pack)

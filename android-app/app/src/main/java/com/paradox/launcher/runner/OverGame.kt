@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -95,6 +96,12 @@ class OverGame(val title: String, val feel: Feel, val lists: SheetController, va
     var said: Said? by mutableStateOf(null)
     /** How far the loading is, 0 to 1. It is asked while the loading picture stands there. */
     var loads: () -> Float = { 0f }
+    /** What is loading, in the game's own words. Empty while it starts. */
+    var words: String by mutableStateOf("")
+    /** Somebody could play already: what loads now is something in the game. */
+    var began: Boolean by mutableStateOf(false)
+    /** Where the running game has room for the number, when it says so. */
+    internal var speed: PortTouchLayout.Speed? by mutableStateOf(null)
     /** Back on the loading picture. */
     var stop: () -> Unit = {}
 
@@ -125,7 +132,7 @@ fun OverGameView(o: OverGame, hands: Hands, calm: Boolean) = CompositionLocalPro
 
         LoadingPicture(o, lists)
         if (o.playing && !open) {
-            if (o.counter && !(inTheWay || o.said != null && o.look.skin.counter == null)) Counter(o.fps)
+            if (o.counter && o.speed?.hidden != true && !(inTheWay || o.said != null && o.look.skin.counter == null)) Counter(o.fps, o.speed)
             if (o.handle && !typing) Handle(Modifier.align(Alignment.CenterEnd)) { menu?.open() }
         }
         if (menu != null && open) Behind(lists || typing, Modifier.fillMaxSize()) {
@@ -157,7 +164,7 @@ fun OverGameView(o: OverGame, hands: Hands, calm: Boolean) = CompositionLocalPro
     }
 }
 
-/** From the press on Play to the game's first picture: the game's own loading picture, and how to come to the menu later. */
+/** From the press on Play to the game's first picture, and whenever the game says that it loads something long: its own loading picture, and how to come to the menu later. */
 @Composable
 private fun BoxScope.LoadingPicture(o: OverGame, lists: Boolean) {
     val calm = LocalCalm.current
@@ -180,7 +187,8 @@ private fun BoxScope.LoadingPicture(o: OverGame, lists: Boolean) {
             }.padding(start = House.edgeSize.dp, end = 120.dp, bottom = 12.dp).height(LocalUnits.current.tall(80).dp),
             Arrangement.spacedBy(12.dp), Alignment.CenterVertically
         ) {
-            if (hands.touch) Words(o.way.words, lines = 1) else {
+            if (o.began) Words(o.words.ifEmpty { "Loading" }, lines = 1)
+            else if (hands.touch) Words(o.way.words, lines = 1) else {
                 listOfNotNull(Act.TAB_LEFT.takeIf { o.four }, Act.TAB_RIGHT.takeIf { o.four }, Act.SELECT, Act.OPTIONS).mapNotNull { signOf(it, hands.set) }.forEachIndexed { i, sign ->
                     if (i > 0) Words("+", ink = LocalSkin.current.skin.colours.dim)
                     Sign(sign)
@@ -192,14 +200,18 @@ private fun BoxScope.LoadingPicture(o: OverGame, lists: Boolean) {
     }
 }
 
-/** Pictures per second, small and in the middle of the top edge: there games have the least. A game that has something there names a corner. */
+/** Pictures per second, small and in the middle of the top edge: there games have the least. A look names a corner, and the running game a free place ([at]). */
 @Composable
-private fun BoxScope.Counter(fps: Int) {
+private fun BoxScope.Counter(fps: Int, at: PortTouchLayout.Speed?) {
     val corner = LocalSkin.current.skin.counter
+    val scale = LocalUnits.current.scale
+    val place = if (at != null) Modifier.align(Alignment.TopStart).layout { it, room ->
+        val p = it.measure(room.copy(minWidth = 0, minHeight = 0))
+        layout(p.width, p.height) { p.place((at.x / scale).dp.roundToPx(), (at.y / scale).dp.roundToPx() - p.height / 2) }
+    } else Modifier.align(when (corner) { "left" -> Alignment.TopStart; "right" -> Alignment.TopEnd; else -> Alignment.TopCenter }).padding(horizontal = 24.dp, vertical = 10.dp)
     Words(if (fps > 0) "$fps" else "\u2013",
-        Modifier.align(when (corner) { "left" -> Alignment.TopStart; "right" -> Alignment.TopEnd; else -> Alignment.TopCenter }).padding(horizontal = 24.dp, vertical = 10.dp)
-            .background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 4.dp),
-        Letter.STRONG, ink = Color.White, lines = 1, house = true)
+        place.background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 4.dp),
+        Letter.STRONG, ink = Color.White, lines = 1)
 }
 
 /** Opens the menu where the game's own touch buttons have none for it. */

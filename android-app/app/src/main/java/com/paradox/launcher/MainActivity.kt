@@ -66,6 +66,7 @@ import com.paradox.launcher.settings.storageGranted
 import com.paradox.launcher.shell.LocalRoom
 import com.paradox.launcher.shell.ShellView
 import com.paradox.launcher.shell.Stage
+import com.paradox.launcher.skin.LocalSkin
 import com.paradox.launcher.skin.SignSet
 import com.paradox.launcher.ui.theme.ParadoxTokens.House
 import java.io.File
@@ -198,7 +199,7 @@ class MainActivity : ComponentActivity() {
             Box(if (reader) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics { }) {
                 ShellView(viewModel.shell, state, viewModel)
                 state.controllerCheck?.let { check ->
-                    CompositionLocalProvider(LocalHands provides Hands(SignSet.of(check.style), state.touchMode), LocalRoom provides if (s.oledPureBlack) Color.Black else House.room) {
+                    CompositionLocalProvider(LocalSkin provides viewModel.shell.places.top.look, LocalHands provides Hands(SignSet.of(check.style), state.touchMode), LocalRoom provides if (s.oledPureBlack) Color.Black else House.room) {
                         Stage { CheckView(check, viewModel::checkPickAt, viewModel::skipControllerCheck) }
                     }
                 }
@@ -425,6 +426,7 @@ class MainActivity : ComponentActivity() {
             sounds = st.settings.uiSoundsEnabled,
             reduceMotion = viewModel.reduceMotion(st),
             playAt = viewModel.beginPlay(game, driver, withoutMods),
+            startSeconds = game.startSeconds,
             padShapes = st.padShapes,
             network = st.updates.catalog?.network?.toString().orEmpty(),
             behind = st.updates.allBehind,

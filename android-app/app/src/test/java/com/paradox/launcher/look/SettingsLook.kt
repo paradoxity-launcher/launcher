@@ -91,7 +91,7 @@ class SettingsLook : ShellLookBase() {
                 a.key(KEYCODE_BUTTON_A); a.play(32)
                 val list = a.vm.sheets.top ?: continue
                 val what = "${name}_${screen.name}_${page.section?.name?.lowercase()}_list$i"
-                wrong += a.check(if (i % 3 == 0) a.save(what) else a.picture(), if (list.house) Look.HOUSE else a.top.look).map { "$what: $it" }
+                wrong += a.check(if (i % 3 == 0) a.save(what) else a.picture(), a.top.look).map { "$what: $it" }
                 a.vm.sheets.closeAll(); a.play(32)
             }
         }

@@ -59,6 +59,8 @@ data class LaunchConfig(
     val reduceMotion: Boolean = false,
     /** When the launcher started this session: names its log ([com.paradox.launcher.play.PlayFiles]). */
     val playAt: Long = 0L,
+    /** How long the very first start takes, as the pack says. 0: nobody said. */
+    val startSeconds: Int = 0,
     /** The pad in use at the start prints Start and Select as shapes ([com.paradox.launcher.input.Handhelds.printsShapes]). */
     val padShapes: Boolean = false,
     /** The colours the launcher has now ([com.paradox.launcher.model.ParadoxThemeKind], [com.paradox.launcher.model.NintendoColors]). */
@@ -130,6 +132,7 @@ data class LaunchConfig(
         put("ui_sounds", sounds)
         put("ui_reduce_motion", reduceMotion)
         put("play_at", playAt)
+        put("start_seconds", startSeconds)
         put("ui_pad_shapes", padShapes)
         put("ui_nintendo", nintendo)
         put("ui_network", network)
@@ -225,6 +228,7 @@ data class LaunchConfig(
                     sounds = o.optBoolean("ui_sounds", true),
                     reduceMotion = o.optBoolean("ui_reduce_motion", false),
                     playAt = o.optLong("play_at", 0L),
+                    startSeconds = o.optInt("start_seconds", 0),
                     padShapes = o.optBoolean("ui_pad_shapes", false),
                     nintendo = o.optString("ui_nintendo", "BIT16"),
                     network = o.optString("ui_network", ""),

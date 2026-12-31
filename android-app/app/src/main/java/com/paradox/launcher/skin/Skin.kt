@@ -36,7 +36,9 @@ data class Skin(
     /** The upper corner the FPS counter goes to: "left" or "right". Null: the middle, where it normally stands. */
     val counter: String?,
     /** What appears behind the cloud under the menu when it is chosen. Null: it is made of [button], see [small]. */
-    val square: Pieces? = null
+    val square: Pieces? = null,
+    /** Only some parts, such as colours and signs, all made by whoever made the port. It is worn when nothing fuller of this game is there. */
+    val partial: Boolean = false
 ) {
     /** What a small button wears. Most big buttons can be drawn that small, too. One that is a whole picture can't, so then it is a plain plate in the game's colours. */
     val small: Pieces get() = square ?: button.takeIf { b -> listOfNotNull(b.plain, b.on).none { it.file != null && it.cut == null && (pixel || it.wide != null) } }
@@ -179,9 +181,12 @@ data class Turn(val file: String, val size: Float = 300f, val steps: Int = 0, va
 @Immutable
 data class GoalSheet(val file: String, val columns: Int, val rows: Int, val states: Int = 1, val room: Float = 0f, val full: Set<Int> = emptySet())
 
-/** The signs of all controllers in one file, all of them [high] dots high. */
+/**
+ * The signs of all controllers in one file, all of them [high] dots high. [dots]: pixel art, which only grows by whole dots. In a partial look that says
+ * nothing about its other parts: they are those of the house.
+ */
 @Immutable
-data class SignSheet(val file: String, val high: Int, val at: Map<String, SignBox>)
+data class SignSheet(val file: String, val high: Int, val at: Map<String, SignBox>, val dots: Boolean = false)
 
 @Immutable
 data class SignBox(val x: Int, val y: Int, val wide: Int)

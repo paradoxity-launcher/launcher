@@ -5,7 +5,7 @@
 import sys, json, os, re, subprocess
 sys.stdout.reconfigure(encoding='utf8')
 from PIL import Image
-PARTS = {'format', 'word', 'pixel', 'colours', 'letters', 'home', 'pages', 'button', 'square', 'row', 'tab', 'panel', 'cell', 'photo', 'slider', 'popup', 'loading', 'goals', 'sounds', 'signs', 'counter'}
+PARTS = {'format', 'word', 'pixel', 'colours', 'letters', 'home', 'pages', 'button', 'square', 'row', 'tab', 'panel', 'cell', 'photo', 'slider', 'popup', 'loading', 'goals', 'sounds', 'signs', 'counter', 'partial'}
 PIECE = {'file', 'cut', 'edge', 'size', 'fill', 'across', 'line', 'outline', 'corner', 'under', 'out', 'ink', 'note', 'pad', 'dot', 'inside'}
 FIELDS = {'colours': {'ink', 'dim', 'mark', 'floor', 'next'}, 'letters': {'text', 'title', 'size', 'big', 'line', 'shadow', 'glow', 'down'}, 'home': {'back', 'keep', 'shade', 'figure', 'logo', 'logo_in_back', 'music'}, 'pages': {'achievements', 'settings', 'shade', 'blur', 'line'},
           'button': {'plain', 'on', 'align'}, 'square': {'plain', 'on'}, 'row': {'plain', 'on'}, 'tab': {'plain', 'on'}, 'cell': {'plain', 'on'}, 'panel': PIECE, 'photo': PIECE | {'hole', 'shape', 'columns', 'words'}, 'slider': {'track', 'fill', 'knob'}, 'popup': PIECE | {'at', 'high', 'wide', 'gap', 'picture'},
@@ -16,6 +16,7 @@ GAME = {'order', 'name', 'short', 'about', 'developer', 'year', 'version', 'size
 GAME_DEEP = {'offer': {'version', 'size', 'news'}, 'disc': {'text', 'size', 'small'}}; TABS = ['Picture', 'Controls', 'Sound', 'Game', 'Advanced']; LINE = {'k', 'v', 'd', 'o', 't', 'num', 'cost', 'sets', 'live', 'head'}
 # touch.json: the buttons on the screen, made for this game. The names are those of the launcher (touch_skin in port.json, set_touch_layout)
 SCREEN = {'controls': {'x', 'y', 'w', 'h', 'bits', 'picture', 'label', 'guide'}, 'stick': {'x', 'y', 'w', 'h', 'knob'}, 'aim': {'x', 'y', 'w', 'h', 'knob'}, 'cue': {'x', 'y', 'w', 'h', 'text', 'pad_text'}, 'pointer': {'aspect', 'scale'}, 'page': {'title', 'tabs', 'tab', 'done', 'sections', 'footer', 'focus'}}
+MORE = ['UP', 'DOWN', 'LEFT', 'RIGHT', 'CROSS', 'START_SHAPE', 'SELECT_SHAPE']   # for games that write buttons into their own texts, and handhelds with a triangle and a square
 CLOUDS = [f'cloud_{m}' for m in ('NOTHING', 'HERE', 'SAVED', 'MOVING', 'WAITS', 'ASKS')]
 PLACES = ['BOTTOM', 'RIGHT', 'LEFT', 'TOP', 'L1', 'R1', 'L2', 'R2', 'SELECT', 'START', 'L3', 'R3']; NEED = [f'{s}_{p}' for s in 'xpn' for p in PLACES] + ['SIDE', 'UPDOWN'] + ['k_' + k for k in ('Enter', 'Back', 'G', 'E', 'Q', 'X', 'SIDE')]
 PICTURE, SOUND, LETTERS = ('.webp', '.png', '.jpg'), ('.wav', '.mp3', '.ogg'), ('.woff', '.woff2', '.ttf', '.otf'); FILE = re.compile(r'^[\w-]+\.(webp|png|jpg|wav|mp3|ogg|woff2?|ttf|otf)$')
@@ -69,15 +70,17 @@ def look(d):
     """two lists: mistakes that must be mended, and hints"""
     d = d.rstrip('/\\') + '/'; bad, hint = [], []; both = []
     for n in ('skin.json', 'game.json'):
+        # A partial look lies in the game's own pack, where port.json says all of that.
+        if n == 'game.json' and both and both[0].get('partial') and not os.path.exists(d + n): both.append(None); continue
         try: both.append(json.load(open(d + n, encoding='utf8')))
         except FileNotFoundError: bad.append(f'{n} is missing')
         except ValueError as e: bad.append(f'{n} can not be read: {e}')
     if bad: return bad, hint
-    s, a = both; bad += about(a); t = None
+    s, a = both; bad += about(a) if a else []; t = None
     try: t = touch(d)
     except ValueError as e: bad.append(f'touch.json can not be read: {e}')
     if t: b, q = buttons(d, t); bad += b; hint += q
-    else: hint.append('no "touch.json": it has no buttons on the screen. Every game needs its own set before players get it, the launcher has none')
+    elif a: hint.append('no "touch.json": it has no buttons on the screen. Every game needs its own set before players get it, the launcher has none')
     id = os.path.basename(d.rstrip('/'))
     if not re.fullmatch(r'[a-z][a-z0-9]{1,15}', id) or id == 'px': bad.append('the folder name must be 2 to 16 small letters or digits, and not px')
     for k in s.keys() - PARTS: bad.append(f'"{k}" is not a part of a skin')
@@ -122,10 +125,12 @@ def look(d):
     if sg:
         lack = [n for n in NEED if n not in sg['at']]
         if lack: bad.append(f'signs: {len(lack)} of {len(NEED)} are missing ({", ".join(lack[:8])}{" ..." if len(lack) > 8 else ""}). A set is whole or not there at all')
+        more = [n for n in MORE if n not in sg['at']]
+        if more: hint.append(f'signs: no {", ".join(more)}: a game that writes the buttons into its own texts gets those of the house then. make_signs.py makes them, with --add DIR onto the sheet that is there')
         clouds = [n for n in CLOUDS if n not in sg['at']]
         if clouds: hint.append(f'signs: no {", ".join(clouds)}: the plain cloud of the house stands there. make_clouds.py makes them out of what the signs are made of')
         w, h = sizes.get(sg['file'], (1e9, 1e9)); [bad.append(f'signs: {n} lies outside the sheet') for n, (x, y, b) in sg['at'].items() if x + b > w or y + sg['high'] > h]
-    g = s.get('goals'); n = len(a.get('goals', []))
+    g = s.get('goals'); n = len((a or {}).get('goals', []))
     if g and g['columns'] * g['rows'] // g.get('states', 1) < n: bad.append(f'goals: room for {g["columns"] * g["rows"] // g.get("states", 1)} pictures, but there are {n} goals')
     for k, why in (('home', 'the house background'), ('letters', 'the house letters'), ('button', 'the house buttons'), ('row', 'the house lines'), ('panel', 'the house panels'), ('sounds', 'the voice of the launcher'), ('signs', 'the house signs')):
         if k not in s: hint.append(f'no "{k}": {why} will be used')

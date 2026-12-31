@@ -15,6 +15,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.system.Os
+import android.util.Log
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -59,7 +60,6 @@ import com.paradox.launcher.ingame.GameMenuHost
 import com.paradox.launcher.ingame.Leaving
 import com.paradox.launcher.ingame.MenuStart
 import com.paradox.launcher.ingame.Table
-import com.paradox.launcher.library.Unpacked
 import com.paradox.launcher.input.ControllerDetector
 import com.paradox.launcher.input.Controls
 import com.paradox.launcher.input.HoldRepeater
@@ -70,6 +70,7 @@ import com.paradox.launcher.input.stickKey
 import com.paradox.launcher.keyboard.KeyboardController
 import com.paradox.launcher.keyboard.PrefsKeyboardMemory
 import com.paradox.launcher.keyboard.TextRequest
+import com.paradox.launcher.library.Unpacked
 import com.paradox.launcher.model.ButtonGlyphStyle
 import com.paradox.launcher.model.DisplayFit
 import com.paradox.launcher.model.GameProfile
@@ -84,8 +85,8 @@ import com.paradox.launcher.play.PlayEvent
 import com.paradox.launcher.play.PlaySession
 import com.paradox.launcher.play.PlayStore
 import com.paradox.launcher.saves.RunnerSaves
-import com.paradox.launcher.saves.SaveScope
 import com.paradox.launcher.saves.SaveLid
+import com.paradox.launcher.saves.SaveScope
 import com.paradox.launcher.settings.Tune
 import com.paradox.launcher.sheet.SheetController
 import com.paradox.launcher.shell.Said
@@ -106,6 +107,8 @@ import com.paradox.launcher.social.PlayLink
 import com.paradox.launcher.ui.buttons.PadButtonPainter
 import com.paradox.launcher.update.UpdatesState
 import java.io.File
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -262,6 +265,7 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
         launchConfig = LaunchConfig.fromJson(intent.getStringExtra(EXTRA_LAUNCH_CONFIG))
         onlineChanged()   // a visit is one before the game's first step: it must never touch its own save
         play = PlaySession(filesDir, gameId, launchConfig.playAt, fpsCap)
+        load = LongLoad("", -1, launchConfig.playAt)
         start = MenuStart.of(play.launch.optJSONObject("menu") ?: JSONObject())
         over.four = launchConfig.portHandlesSelectStart
         over.stop = ::askToStop
@@ -400,6 +404,8 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
     // ---- The game's look ---------------------------------------------------------------------
 
     private var dressed = false
+    /** The look as soon as it is read, for the game's threads: one that asks for its buttons early waits, or it would get those of the house. */
+    private val looked = CompletableFuture<Look>()
 
     /** The look and the sounds are read beside the start of the game, never before it. */
     private fun dressUp() {
@@ -409,6 +415,7 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
             val look = withContext(Dispatchers.IO) { runCatching(::look).getOrNull() } ?: Look.HOUSE
             over.look = look
             feel.look = look
+            looked.complete(look)
             dressed = true
             withContext(Dispatchers.IO) { speaker.turn(launchConfig.sounds); speaker.learn(look) }
         }
@@ -448,20 +455,46 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
     private fun askToStop() {
         if (over.playing || problem != null || sheets.counts || sheets.top != null) return
         asking = true
-        sheets.open { Leaving.stop(onlineView.with.takeIf { onlineGame.visit }, sheets::back) { driverManager.clearBootingMark(); exitPort() } }   // stopped by the player: nothing was wrong with the start
+        sheets.open { Leaving.stop(onlineView.with.takeIf { onlineGame.visit }, over.began, sheets::back) { driverManager.clearBootingMark(); exitPort() } }   // stopped by the player: nothing was wrong with the start
     }
 
-    private val starts by lazy { getSharedPreferences("starts", MODE_PRIVATE) }
+    private val times by lazy { LongLoad.Times(getSharedPreferences("starts", MODE_PRIVATE), gameId, launchConfig.startSeconds) }
+    /** What is loading right now. The start is the first one. */
+    private var load: LongLoad? = null
+    /** The game itself said that it loads, and will say when it is done. */
+    private var says = false
+    /** For how long the game has shown even pictures behind the loading picture. */
+    private var hiddenMs = 0L
 
-    /** How far the start is: of a visit the game says so, else it is the time it took the last time. Nobody knows when it is really done, so it never says that. */
-    private fun loaded(): Float =
-        if (onlineView.percent >= 0) onlineView.percent / 100f
-        else if (launchConfig.playAt == 0L) 0f
-        else ((System.currentTimeMillis() - launchConfig.playAt).toFloat() / starts.getInt(gameId, 12_000)).coerceIn(0f, 0.95f)
+    /** How far it is: of a visit the game says so. */
+    private fun loaded(): Float = if (onlineView.percent >= 0) onlineView.percent / 100f else load?.let { times.part(it, System.currentTimeMillis()) } ?: 0f
 
-    /** The game has a picture, and a visitor is in it: from now on somebody plays. */
+    override fun loading(on: Boolean, part: Int, words: String) = runOnUiThread {
+        val now = System.currentTimeMillis()
+        val was = load
+        says = on
+        hiddenMs = 0
+        if (on) {
+            // The start stays the start, whatever the game calls it.
+            if (was != null && (was.words == words || !over.began)) load = was.copy(part = part)
+            else { was?.let { times.done(it, now) }; load = LongLoad(words, part, now) }
+            over.words = if (over.began) words else ""
+        } else if (over.began) { was?.let { times.done(it, now) }; load = null }
+        plays()
+    }
+
+    /** A game that never says it is done would stay hidden for ever. Whoever draws this long has something to show. */
+    private fun notForEver(fps: Int, ms: Long) {
+        if (!says || over.playing) { hiddenMs = 0; return }
+        hiddenMs = if (fps >= 15) hiddenMs + ms else 0
+        if (hiddenMs < HIDDEN_MOST) return
+        Log.w("ParadoxPort", "the game never said that it is done loading")
+        loading(false, -1, "")
+    }
+
+    /** The game has a picture and nothing left to load, and a visitor is in it: from now on somebody plays. */
     private fun plays() {
-        val now = firstFramePresented && onlineView.cover == null && onlineView.over == null && problem == null
+        val now = firstFramePresented && !says && onlineView.cover == null && onlineView.over == null && problem == null
         if (now == over.playing) return
         over.playing = now
         // Covered again: the buttons are ours until the game is back, or until it has ended.
@@ -469,8 +502,11 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
         if (asking) sheets.closeAll()
         asking = false
         layers.close(waiting)
-        val took = System.currentTimeMillis() - launchConfig.playAt
-        if (!onlineGame.visit && took in 500..180_000) starts.edit().putInt(gameId, took.toInt()).apply()
+        if (over.began) return
+        over.began = true
+        play.add(PlayEvent.Picture)
+        load?.let { if (!onlineGame.visit) times.done(it, System.currentTimeMillis()) }
+        load = null
     }
 
     /** Reads the pack's own settings the way the launcher does, and builds the menu from both. */
@@ -503,8 +539,9 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
                 checkFirstFrame(frames)
                 if (!firstFramePresented) { sayPlaying(); if (NativePortBridge.nativeHasExitRequest() && onlineGame.view.over == null) { exitPort(); break }; continue }
                 val now = SystemClock.elapsedRealtime()
-                val counts = paceCounts && !menuOpen
+                val counts = paceCounts && !menuOpen && over.playing
                 val fps = play.frames(frames - lastFrameCount, now - lastSampleTime, counts)
+                notForEver(fps, now - lastSampleTime)
                 if (counts && fps > 0) steady = if (steady == 0f) fps.toFloat() else steady * 0.8f + fps * 0.2f
                 if (over.counter) over.fps = fps
                 play.tick()
@@ -528,6 +565,7 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
                 if (version != known) {
                     known = version
                     portTouch = PortTouchLayout.parse(NativePortBridge.touchLayout())
+                    over.speed = portTouch?.speed
                 }
             }
         }
@@ -570,7 +608,7 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
         }
 
         val hands = remember(currentLayout, touchUsed, padShapes) { Hands(SignSet.of(currentLayout), touchUsed, padShapes) }
-        if (moving) TouchEditorScreen(touchEditor, hands, launchConfig.reduceMotion) { places ->
+        if (moving) TouchEditorScreen(touchEditor, hands, launchConfig.reduceMotion, over.look) { places ->
             editedTouch?.let { own -> PortTouchControls(own.copy(cue = null, page = null, pointer = null).placed(places, wide, high, all = true), touchSkin, showControls = true, fading = false, onButtons = {}, onStick = { _, _ -> }, onAim = { _, _ -> }, onGuide = {}) }
         }
         OverGameView(over, hands, launchConfig.reduceMotion)
@@ -688,7 +726,8 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
         if (key == OPEN_MENU) { if (over.playing) menu?.open(friends = value == "friends") }
         else menu?.reported(key, value) ?: run { waitingSettings += key to value }
     }
-    override fun buttonIcon(bits: Int, height: Int): IntArray? = GameButtons.icon(bits, height, currentLayout, currentSwap, padShapes, painter)
+    override fun buttonIcon(bits: Int, height: Int): IntArray? =
+        GameButtons.icon(bits, height, currentLayout, currentSwap, padShapes, runCatching { looked.get(3, TimeUnit.SECONDS) }.getOrDefault(Look.HOUSE), painter)
     override fun buttonName(bits: Int): String = GameButtons.name(bits, currentLayout, currentSwap, padShapes)
 
     // ---- Controller layout: follows the pad in use (Auto), live into the port (SDK v3) ----------
@@ -980,7 +1019,6 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
     private fun checkFirstFrame(frames: Long = NativePortBridge.nativePresentedFrames()) {
         if (!firstFramePresented && frames > 0) {
             firstFramePresented = true
-            play.add(PlayEvent.Picture)
             driverManager.clearBootingMark()
             plays()
         }
@@ -1234,6 +1272,8 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
     companion object {
         /** How long a friend waits for whoever has another app in front. */
         private const val AWAY_MS = 180_000L
+        /** A game that draws even pictures for so long behind the loading picture has forgotten to say that it is done. */
+        private const val HIDDEN_MOST = 240_000L
         /** What a game reports with `report_setting` when one of its own buttons opens the menu. Value: "friends" or nothing. */
         private const val OPEN_MENU = "menu.open"
         const val EXTRA_GAME_ID = "game_id"

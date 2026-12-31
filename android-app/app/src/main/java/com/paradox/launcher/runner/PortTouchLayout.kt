@@ -23,9 +23,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,16 +38,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paradox.launcher.parts.Letter
@@ -74,8 +81,13 @@ internal data class PortTouchLayout(
     /** The game reads the fingers on the open screen itself (SDK v8, [OpenScreen]). */
     val touch: Boolean = false,
     /** The game draws its buttons and moves them itself: nothing is drawn here, no place of ours counts. */
-    val own: Boolean = false
+    val own: Boolean = false,
+    /** Where the pictures per second may stand, when the game has something else in the corner its look names. */
+    val speed: Speed? = null
 ) {
+    /** The middle of its left edge, in dp. [hidden]: this page of the game is full. */
+    data class Speed(val x: Float, val y: Float, val hidden: Boolean = false)
+
     /** Whether a finger here lands on something of the game's own buttons. */
     fun covers(x: Float, y: Float): Boolean = page != null || pointer != null ||
         controls.any { x >= it.x && x < it.x + it.w && y >= it.y && y < it.y + it.h } ||
@@ -185,7 +197,9 @@ internal data class PortTouchLayout(
                     if (scale <= 0f) null
                     else Pointer(p.optDouble("aspect", 4.0 / 3.0).toFloat(), scale)
                 }
-                PortTouchLayout(controls, stick, aim, cue, o.optJSONObject("page")?.let(::pageOf), pointer, o.optBoolean("touch", false), o.optBoolean("own", false))
+                val speed = o.optJSONObject("speed")?.let { s -> Speed(s.optDouble("x", 0.0).toFloat(), s.optDouble("y", 0.0).toFloat()) }
+                    ?: Speed(0f, 0f, hidden = true).takeIf { o.opt("speed") == false }
+                PortTouchLayout(controls, stick, aim, cue, o.optJSONObject("page")?.let(::pageOf), pointer, o.optBoolean("touch", false), o.optBoolean("own", false), speed)
             }.onFailure { Log.w("PortTouchLayout", "unreadable touch layout: ${it.message}") }.getOrNull()
         }
     }
@@ -213,7 +227,7 @@ internal fun PortTouchControls(
         if (showControls) {
             val menu = if (watching) layout.controls.filter { it.guide } else emptyList()
             Box(Modifier.fillMaxSize().greyed(watching)) { PortControls(if (menu.isEmpty()) layout else layout.copy(controls = layout.controls - menu.toSet()), skin, fading, onButtons, onStick, onAim, onGuide) }
-            menu.forEach { PortButton(it, skin, { _, _ -> }, onGuide, layout.own) }
+            ExactTouch { menu.forEach { PortButton(it, skin, { _, _ -> }, onGuide, layout.own) } }
         }
         // A page stays while a real pad is in use: the port moves it with the pad.
         layout.page?.let { PortPage(it, layout, skin, showControls, onButtons) }
@@ -329,7 +343,7 @@ private fun PortControls(
                 val next = if (down) held or bits else held and bits.inv()
                 if (next != held) { held = next; onButtons(next) }
             }
-            Box(Modifier.fillMaxSize().alpha(if (fading) 0.35f else 1f)) {
+            ExactTouch { Box(Modifier.fillMaxSize().alpha(if (fading) 0.35f else 1f)) {
                 layout.pointer?.let { ptr ->
                     Box(
                         Modifier.fillMaxSize().control(ptr, LocalTouchOff.current) {
@@ -378,9 +392,20 @@ private fun PortControls(
                     }
                 }
                 layout.controls.forEach { c -> PortButton(c, skin, set, onGuide, layout.own) }
-            }
+            } }
         }
     }
+}
+
+/**
+ * A finger counts exactly where a button is drawn. By itself Compose makes everything under 48 dp bigger for fingers, which is right for a
+ * menu. In a game the finger beside a button is meant for the game.
+ */
+@Composable
+private fun ExactTouch(content: @Composable () -> Unit) {
+    val usual = LocalViewConfiguration.current
+    val exact = remember(usual) { object : ViewConfiguration by usual { override val minimumTouchTargetSize = DpSize.Zero } }
+    CompositionLocalProvider(LocalViewConfiguration provides exact, content = content)
 }
 
 @Composable
@@ -396,6 +421,8 @@ private fun PortButton(c: PortTouchLayout.Control, skin: TouchSkin?, set: (Int, 
                 else m.background(if (pressed) Color(0x99FFFFFF) else Color(0x99000000), shape)
                     .border(1.5.dp, Color(0x80FFFFFF), shape)
             }
+            // Beside a round one the finger is beside it, also inside the square around it.
+            .clip(if (drawn) RectangleShape else if (picture == null) shape else if (skin!!.round(picture)) CircleShape else RectangleShape)
             .control(c, LocalTouchOff.current && !c.guide) {
                 awaitEachGesture {
                     awaitFirstDown().consume()

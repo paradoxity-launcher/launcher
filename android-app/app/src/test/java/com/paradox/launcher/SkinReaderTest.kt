@@ -41,7 +41,7 @@ class SkinReaderTest {
         assertEquals("plate_on.webp", s.button.on.file)
         assertEquals(24, s.loading.turn?.steps)
         assertEquals(3, s.goals?.states)
-        assertEquals("the signs of the controllers and the six clouds", SignNames.all.size + CloudMark.entries.size, s.signs?.at?.size)
+        assertEquals("the signs of the controllers, those for the texts of a game and the six clouds", SignNames.all.size + SignNames.more.size + CloudMark.entries.size, s.signs?.at?.size)
         assertEquals("move.wav", s.sounds["move"])
         assertEquals("letters.woff", s.letters.text)
         assertEquals("music.mp3", s.home.music)

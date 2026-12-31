@@ -58,7 +58,7 @@ class LauncherNumbers(private val vm: ParadoxViewModel, private val context: Con
 
     private fun words(o: JSONObject) = o.keys().asSequence().sortedBy { it.substringBefore(' ').toIntOrNull() ?: 0 }.map { it.substringAfter(' ') to o.optString(it) }.toList()
 
-    fun sent(): Sheet? = last?.let { all -> Sheet("What was sent last", "This and nothing else.", all.map { (what, value) -> SheetRow(what, what, value = value, info = true) }, house = true) }
+    fun sent(): Sheet? = last?.let { all -> Sheet("What was sent last", "This and nothing else.", all.map { (what, value) -> SheetRow(what, what, value = value, info = true) }) }
 
     /** Once, after a game that went well, and never over something else. */
     private fun ask() {
@@ -68,7 +68,7 @@ class LauncherNumbers(private val vm: ParadoxViewModel, private val context: Con
             prefs.edit().putBoolean(ASKED, true).apply()
             vm.sheets.open {
                 Sheet("Share how games run?", "After a game, Paradox would send how fast it ran and how it ended, with your chip and graphics driver. That shows which games need work. Your name is never with it.",
-                    listOf(SheetRow("no", "No, thanks") {}, SheetRow("yes", "Share it") { turn(true) }), guardMs = MultiplayerController.GUARD_MS, question = true, house = true)
+                    listOf(SheetRow("no", "No, thanks") {}, SheetRow("yes", "Share it") { turn(true) }), guardMs = MultiplayerController.GUARD_MS, question = true)
             }
         }
     }

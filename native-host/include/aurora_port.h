@@ -16,7 +16,7 @@
  *   - The player's controller layout (Xbox / PlayStation / Nintendo), live
  *   - The launcher's keyboard, button pictures, and settings that change while the game runs
  *
- * The table only ever grows at the end (SDK v1 -> v2 -> ... -> v6), so a port built against an
+ * The table only ever grows at the end (SDK v1 -> v2 -> ... -> v9), so a port built against an
  * older header keeps working. Check `sdk_version` before reading a newer field.
  */
 
@@ -27,7 +27,7 @@
 extern "C" {
 #endif
 
-#define AURORA_PORT_SDK_VERSION 8
+#define AURORA_PORT_SDK_VERSION 9
 
 /* Bits of AuroraGamepadState.buttons: the XInput layout, by POSITION. A is the bottom face
  * button on every pad (it is printed "B" on Nintendo pads and "Cross" on PlayStation ones),
@@ -229,7 +229,8 @@ typedef struct AuroraHostApi {
      * the new value. `value` must be one of the setting's own. */
     void (*report_setting)(const char* key, const char* value);
 
-    /* The button as the player knows it, in the pictures and colours they chose in the launcher.
+    /* The button as the player knows it, in the signs of the game's look, the same as in the launcher
+     * around it. A game without a look gets the launcher's own.
      * `button` is one PARADOX_BTN_* as the game receives it, or several of the D-pad. Writes
      * width x height x 4 bytes (RGBA, not premultiplied) and returns how many that are; with a
      * smaller `cap` it only returns the size. Shoulder buttons are wider than high. 0 = no picture.
@@ -283,6 +284,23 @@ typedef struct AuroraHostApi {
      * app comes to the front or a layout without "touch": true arrives, every finger on the screen
      * ends with CANCELLED, and has to lift before it counts again. */
     int32_t (*next_touch)(ParadoxTouch* out);
+
+    /* ---- SDK v9: long loads. Only present when sdk_version >= 9. ----
+     * While the game has nothing to show, the launcher can: its loading picture lies over the game,
+     * in the look of the game, and a bar moves although the game itself is busy. Meant for anything
+     * that takes longer than about three seconds, like opening a world.
+     *
+     * loading 1 brings the picture, 0 takes it away. `part`: how far it is, 0 to 1000, or -1 when
+     * nobody can say: then the bar follows the time the same `words` took the last time. `words`:
+     * one short line in plain language ("Opening your world"), or null.
+     *
+     * At the start the picture is there anyway, until the first report_frame. A port that has loading
+     * pages of its own after that calls this with 1 before its first frame, and with 0 when the first
+     * screen is there that somebody can use. Also on a page that says why it can't go on!
+     *
+     * Meanwhile no finger and no button reaches the game, and the player can leave. Call it from any
+     * thread, as often as you like: only a change costs something. */
+    void (*report_loading)(int32_t loading, int32_t part, const char* words);
 } AuroraHostApi;
 
 /**

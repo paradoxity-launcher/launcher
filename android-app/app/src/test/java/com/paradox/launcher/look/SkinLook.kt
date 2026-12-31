@@ -15,8 +15,10 @@ import com.paradox.launcher.places.PartsSheet
 import com.paradox.launcher.shell.Stage
 import com.paradox.launcher.skin.HouseSkin
 import com.paradox.launcher.skin.LocalSkin
+import com.paradox.launcher.skin.SignNames
 import com.paradox.launcher.skin.Look
 import com.paradox.launcher.skin.SkinFolder
+import com.paradox.launcher.skin.signPicture
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.hypot
@@ -57,6 +59,28 @@ class SkinLook {
         assertNotNull(look.text)
         assertNotNull(look.skin.signs)
         assertEquals("", (Screen.all.flatMap { wrong(look, "lighthouse", it) } + wrong(look, "lighthouse", Screen.TV, long = true) + wrong(look, "lighthouse", Screen.SQUARE, long = true)).joinToString("\n"))
+    }
+
+    /** What a game writes into its own texts: the same signs, as high as it asks, with air above and below. */
+    @Test fun aGameGetsTheSignsAsPictures() {
+        val look = requireNotNull(read(sample))
+        for (name in SignNames.all + SignNames.more) for (high in listOf(20, 48, 128, 300)) {
+            val p = requireNotNull(look.signPicture(name, high)) { name }
+            assertEquals(name, high, p.height)
+            val dots = IntArray(p.width * p.height).also { p.getPixels(it, 0, p.width, 0, 0, p.width, p.height) }
+            fun seen(from: Int, until: Int) = (from * p.width until until * p.width).count { dots[it] ushr 24 > 40 }
+            val air = (high * 0.05f).toInt()
+            assertEquals("$name $high: nothing touches the edge", 0, seen(0, air) + seen(high - air, high))
+            assertTrue("$name $high: there is something on it", seen(high / 4, high * 3 / 4) > p.width * high / 6)
+        }
+        assertNull("the house has its own", Look.HOUSE.signPicture("x_BOTTOM", 64))
+        val lacks = look.with(look.skin.copy(signs = look.skin.signs!!.let { it.copy(at = it.at - "UP") }))
+        assertNull("a look without all of them gives none: never two styles in one text", lacks.signPicture("x_BOTTOM", 64))
+        assertNull(look.signPicture("x_NOTHING", 64))
+        // A pixel game: every dot becomes a square of whole dots.
+        val p = requireNotNull(look.with(look.skin.copy(signs = look.skin.signs!!.copy(dots = true))).signPicture("n_START", 300))
+        val top = (300 - 2 * look.skin.signs.high) / 2
+        assertTrue((0 until 96 * 2 step 2).all { y -> (0 until p.width - 1 step 2).all { x -> p.getPixel(x, top + y).let { it == p.getPixel(x + 1, top + y) && it == p.getPixel(x, top + y + 1) } } })
     }
 
     /** A copy of the sample with something broken in it. */

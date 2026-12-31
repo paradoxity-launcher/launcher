@@ -34,6 +34,9 @@
 | **Plays together** | Friends by `@name`, invites that never interrupt. No e-mail, no chat, and other players never see your address. |
 | **Runs nothing foreign** | Packs, mods and updates are signed. What isn't, doesn't start. |
 
+Friends, playing together and the cloud begin when our server opens. Everything else works without it.
+
+
 ## Install
 
 **The first version isn't out yet.** It will be on the [download page](https://paradoxity-launcher.github.io/updates/) and nowhere else. It needs Android 9 or newer on a 64-bit ARM device. Until then you can [build it yourself](#build-it).

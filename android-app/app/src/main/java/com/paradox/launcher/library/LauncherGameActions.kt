@@ -23,6 +23,7 @@ class LauncherGameActions(private val vm: ParadoxViewModel, private val art: Own
     override fun waiting(g: GameEntry): Long? = st.updates.forGame(g.id)?.takeIf { it.installed != null }?.downloadBytes
     override fun loading(g: GameEntry) = st.updates.running == g.id
     override fun savesText(g: GameEntry) = vm.savesText(st, g)
+    override fun madeOf(g: GameEntry) = if (vm.credits.has(g)) vm.credits.of(g.id)?.all?.size ?: 0 else null
     override fun hasOwnArt(g: GameEntry) = art.any(g.id)
     override fun usesOwnArt(g: GameEntry, slot: ArtSlot) = art.of(g.id, slot) != null
     override fun first(g: GameEntry) = HomePages.first(g, st)

@@ -13,6 +13,7 @@ import com.paradox.launcher.library.Tile
 import com.paradox.launcher.model.LibraryFilter
 import com.paradox.launcher.model.LibrarySort
 import com.paradox.launcher.parts.Act
+import com.paradox.launcher.parts.CoverScene
 import com.paradox.launcher.places.Banner
 import com.paradox.launcher.places.CatalogPage
 import com.paradox.launcher.places.CheckView
@@ -21,6 +22,7 @@ import com.paradox.launcher.places.ShelfWork
 import com.paradox.launcher.places.UpdateWindow
 import com.paradox.launcher.places.UpdateWork
 import com.paradox.launcher.shell.Stage
+import com.paradox.launcher.skin.Look
 import com.paradox.launcher.update.News
 import com.paradox.launcher.update.Release
 import com.paradox.launcher.update.UpdatePhase
@@ -91,6 +93,27 @@ class LibraryLook : PagesLookBase() {
             val page = LibraryPage(around(), Work(12))
             val shown = show(page, screen)
             for (i in 0 until page.count) { page.choose(i); shown.play(260); wrong += shown.check(look = page.look).map { "${screen.name}_$i: $it" } }
+        }
+        assertEquals("", wrong.joinToString("\n"))
+    }
+
+    /** Games without a cover: one from their own look, one in their own colour, and one that has neither. An announced one has nothing to choose. */
+    @Test fun coversOfTheirOwn() {
+        val wrong = ArrayList<String>()
+        val own = requireNotNull(CoverScene.of(dressed))
+        fun colour(c: Long) = CoverScene.of(Look.HOUSE, c.toInt())
+        val made = listOf(Tile("own", "Lighthouse", null, "", says = "2\u00a0h played", scene = own), Tile("mine", "Harbour", null, "Download", true, scene = colour(0xFF6BD43A)),
+            Tile("long", "The Extraordinarily Long Name of a Game", null, "42\u00a0%", true, 0.42f, scene = colour(0xFFE0823D)), Tile("soon", "Fog over the Bay", null, "Coming soon", true, says = "Three nights, then the storm.", scene = colour(0xFF7C97E0)),
+            Tile("none", "A test program", null, ""))
+        for (screen in listOf(Screen.HANDHELD, Screen.PHONE, Screen.SQUARE)) {
+            val work = Work(5).apply { tiles = made }
+            val page = LibraryPage(around(), work)
+            val shown = show(page, screen)
+            wrong += shown.look("library_own", page)
+            page.choose(3); shown.play(260)
+            assertFalse("nothing to choose for one that comes soon", page.hints.any { it.act == Act.OPTIONS })
+            page.press(Act.OPTIONS, false); assertEquals(emptyList<String>(), work.asked)
+            wrong += shown.look("library_own_soon", page)
         }
         assertEquals("", wrong.joinToString("\n"))
     }

@@ -47,8 +47,11 @@ import com.paradox.launcher.parts.Arrive
 import com.paradox.launcher.parts.Hands
 import com.paradox.launcher.parts.Letter
 import com.paradox.launcher.parts.LocalHands
+import com.paradox.launcher.parts.OnPanel
+import com.paradox.launcher.parts.PanelKind
 import com.paradox.launcher.parts.Sign
 import com.paradox.launcher.parts.Words
+import com.paradox.launcher.parts.panel
 import com.paradox.launcher.parts.rememberFinger
 import com.paradox.launcher.parts.signOf
 import com.paradox.launcher.parts.tap
@@ -57,16 +60,15 @@ import com.paradox.launcher.shell.LocalUnits
 import com.paradox.launcher.shell.Stage
 import com.paradox.launcher.skin.LocalSkin
 import com.paradox.launcher.skin.Look
-import com.paradox.launcher.ui.theme.ParadoxTokens.House
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Moves the touch buttons over the paused game. [pad] draws them; they press nothing while this is open. The bar looks like the launcher
- * and not like the game: it lies among the game's own buttons, and nobody should take it for one of them.
+ * Moves the touch buttons over the paused game. [pad] draws them; they press nothing while this is open. The bar wears the [look] of the game, and
+ * stands on a panel with a floor of its own: it lies among the game's own buttons, and nobody should take it for one of them.
  */
 @Composable
-internal fun TouchEditorScreen(editor: TouchEditor, hands: Hands, calm: Boolean, pad: @Composable (TouchPlaces) -> Unit) {
+internal fun TouchEditorScreen(editor: TouchEditor, hands: Hands, calm: Boolean, look: Look, pad: @Composable (TouchPlaces) -> Unit) {
     val st = editor.state.collectAsState().value ?: return
     Box(Modifier.fillMaxSize().systemGestureExclusion().background(Color.Black.copy(alpha = 0.35f))) {
         pad(st.places)
@@ -78,7 +80,7 @@ internal fun TouchEditorScreen(editor: TouchEditor, hands: Hands, calm: Boolean,
             for ((ink, line) in listOf(Color.Black to 5f, Color.White to 2f)) drawRoundRect(ink, at, room, CornerRadius(8 * density), Stroke(line * density))
         })
         Fingers(editor)
-        CompositionLocalProvider(LocalHands provides hands, LocalCalm provides calm, LocalSkin provides Look.HOUSE) { Stage(bars = false) { Bar(editor, st) } }
+        CompositionLocalProvider(LocalHands provides hands, LocalCalm provides calm, LocalSkin provides look) { Stage(bars = false) { Bar(editor, st) } }
     }
 }
 
@@ -113,6 +115,8 @@ private fun Fingers(editor: TouchEditor) = Box(
 )
 
 private const val WIDE = 640
+/** What the frame of a look adds above and below. */
+private const val FRAME = 28
 /** Where the bar likes to be, from the top. */
 private const val REST = 150
 
@@ -122,22 +126,17 @@ private fun BoxScope.Bar(editor: TouchEditor, st: TouchEditorState) {
     val units = LocalUnits.current
     val hands = LocalHands.current
     val high = units.tall(84)
-    val tall = 2 * high + 3
+    val tall = 2 * high + 3 + FRAME
     // It never lies on the chosen button: it goes up, or down.
     val s = st.spot(st.control)
     fun free(at: Int) = abs((s.x + s.w / 2) / units.scale - units.wide / 2f) > (WIDE + s.w / units.scale) / 2 + 10 || (s.y + s.h) / units.scale < at - 10 || s.y / units.scale > at + tall + 10
     val top by animateFloatAsState((listOf(REST, 8, units.high - tall - 8).firstOrNull(::free) ?: REST).toFloat(), if (LocalCalm.current) snap() else tween(200, easing = Arrive), label = "bar")
-    val line = Color.White.copy(alpha = 0.14f)
     Column(
         Modifier.align(Alignment.TopCenter).graphicsLayer { translationY = top * density }.width(WIDE.dp)
             // A finger on its free parts does nothing to what lies under it.
             .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }
-            .drawBehind {
-                drawRect(House.panel)
-                drawRect(line, Offset(0f, (high + 1) * density), Size(size.width, density))
-                drawRect(Color.White.copy(alpha = 0.2f), style = Stroke(density))
-            }.padding(1.dp)
-    ) {
+            .panel(PanelKind.MESSAGE, 1, 1)
+    ) { OnPanel {
         val hidden = st.places.hidden(st.picked)
         val percent = "${((st.places.of[st.picked]?.scale ?: 1f) * 100).roundToInt()}%"
         val name = @Composable { modifier: Modifier -> Words(st.control.name, modifier, Letter.STRONG, lines = 1, align = TextAlign.Center) }
@@ -167,7 +166,7 @@ private fun BoxScope.Bar(editor: TouchEditor, st: TouchEditorState) {
                 Tip("Move", Act.SIDE, Act.UPDOWN); Tip(if (hidden) "Show" else "Hide", Act.OTHER); Tip("Undo", Act.MORE); Tip("Done", Act.BACK)
             }
         }
-    }
+    } }
 }
 
 @Composable
@@ -179,8 +178,9 @@ private fun Tip(words: String, vararg acts: Act) = Row(horizontalArrangement = A
 @Composable
 private fun Key(words: String, says: String = words, modifier: Modifier = Modifier, on: Boolean = true, big: Boolean = false, press: () -> Unit) {
     val finger = rememberFinger()
+    val colours = LocalSkin.current.skin.colours
     Box(
-        modifier.fillMaxHeight().tap(finger, if (on) press else null).semantics { contentDescription = says }.drawBehind { if (finger.down) drawRect(Color.White.copy(alpha = 0.14f)) },
+        modifier.fillMaxHeight().tap(finger, if (on) press else null).semantics { contentDescription = says }.drawBehind { if (finger.down) drawRect(colours.ink.copy(alpha = 0.14f)) },
         contentAlignment = Alignment.Center
-    ) { Words(words, letter = if (big) Letter.HEAD else Letter.TEXT, ink = if (on) House.ink else House.dim.copy(alpha = 0.5f), lines = 1) }
+    ) { Words(words, letter = if (big) Letter.HEAD else Letter.TEXT, ink = if (on) colours.ink else colours.dim.copy(alpha = 0.5f), lines = 1) }
 }

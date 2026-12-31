@@ -546,7 +546,7 @@ pub struct QuickMeta {
     /// `port.json` `touch_actions` as written (on-screen button name to action icon name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub touch_actions: Option<serde_json::Value>,
-    /// `port.json` `touch_accent` (`#RRGGBB`), the on-screen pad's accent colour.
+    /// `port.json` `touch_accent` (`#RRGGBB`), the game's own colour (the kit's docs/GAME.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub touch_accent: Option<serde_json::Value>,
     /// `port.json` `touch_skin`: picture name (`south`, `south_held`, ...) to `[x, y, w, h]`

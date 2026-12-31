@@ -157,7 +157,7 @@ class HomeArt(private val context: Context, private val scope: CoroutineScope, p
 
     /** The picture of a page only changes with these. A look whose buttons came into memory a moment later has the same picture. */
     private fun sceneKey(page: HomePage, look: Look, screen: HomeScreen) =
-        listOf(page.own, page.dressed, look.id, look.folder, look.skin.home, page.back, page.cover, if (page.cover == null) page.title else "", black && !page.dressed, screen).joinToString("|")
+        listOf(page.own, page.dressed, look.id, look.folder, look.skin.home, page.back, page.cover, if (page.cover == null) page.title else "", page.colour, black && !page.dressed, screen).joinToString("|")
 
     private suspend fun scene(page: HomePage, look: Look, screen: HomeScreen) {
         val key = sceneKey(page, look, screen)
