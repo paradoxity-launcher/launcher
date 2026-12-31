@@ -314,6 +314,9 @@ fn print_pack_report(rep: &paradox_core::PackReport, kind: PackKind) {
         0.0
     };
     println!("=== PARADOX {} created ===", kind.label());
+    if !rep.unknown.is_empty() {
+        println!("NOT IN IT    : {} (this version doesn't know that from port.json: a typing mistake, or the tool is too old)", rep.unknown.join(", "));
+    }
     println!("Output       : {}", rep.output_path.display());
     println!("Profile      : {}", rep.profile.label());
     println!(

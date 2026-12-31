@@ -24,6 +24,19 @@ class OnlineGameTest {
     private fun room(with: String, host: Boolean) = NetRoom(with, host, "0".repeat(48), at)
     private fun say(state: String, more: String = "") = NetReport.of("""{"state":"$state"$more}""")!!
 
+    /** Dying ends nothing and says nothing, in every game: they watch, and come back by the game's own rule. */
+    @Test fun dyingSaysNothing() {
+        for (visit in listOf(true, false)) {
+            news.clear(); val g = OnlineGame(if (visit) "mika" else "") { news += it }
+            g.network(true); g.seat(room("mika", host = !visit)); g.heard(say("together", ""","screen":"level"""")); assertEquals(1, news.size)
+            // One has fallen: the game goes on. Then both have, and the game shows its own page for that, and loads.
+            for (now in listOf("level", "page", "loading", "level")) {
+                g.heard(say("together", ""","watching":${visit && now != "level"},"screen":"$now""""))
+                assertEquals("$visit $now", "", g.view.line); assertNull(g.view.cover); assertNull(g.view.over); assertTrue(g.view.together); assertEquals("nothing is told", 1, news.size)
+            }
+        }
+    }
+
     @Test fun aVisitFromStartToEnd() {
         val g = OnlineGame("mika") { news += it }
         assertEquals("a visit before anything else happens", 2, g.role)
@@ -38,13 +51,13 @@ class OnlineGameTest {
         assertNull(g.view.cover); assertTrue(g.view.together); assertFalse(g.view.watching); assertEquals("", g.view.line)
         assertEquals(1, news.size); assertTrue(news[0].good)
         // The host opens the map: this player only watches.
-        g.heard(say("together", ""","watching":true,"screen":"menu"""")); assertTrue(g.view.watching); assertEquals("@mika is choosing", g.view.line)
-        g.heard(say("together", ""","watching":true,"screen":"movie"""")); assertEquals("@mika can skip this", g.view.line)
+        g.heard(say("together", ""","watching":true,"screen":"menu"""")); assertTrue(g.view.watching); assertEquals("@mika is choosing", g.view.line); assertTrue(g.view.later)
+        g.heard(say("together", ""","watching":true,"screen":"movie"""")); assertEquals("@mika can skip this", g.view.line); assertFalse(g.view.later)
         g.heard(say("together", ""","watching":true,"screen":"loading"""")); assertEquals("", g.view.line); assertTrue(g.view.watching)
         // A break is only a line: the picture stays.
         g.heard(say("waiting")); assertNull(g.view.cover); assertEquals("Waiting for @mika", g.view.line); assertTrue(g.view.watching)
-        g.heard(say("joining", ""","percent":10""")); assertNull(g.view.cover); assertEquals("Back to @mika's game", g.view.line)
-        g.heard(say("alone")); assertEquals("the same line all the way back", "Back to @mika's game", g.view.line)
+        g.heard(say("joining", ""","percent":10""")); assertNull(g.view.cover); assertEquals("Connecting to @mika again", g.view.line)
+        g.heard(say("alone")); assertEquals("the same line all the way back", "Connecting to @mika again", g.view.line)
         g.heard(say("away")); assertEquals("@mika paused the game", g.view.line)
         g.heard(say("together")); assertEquals("said once only", 1, news.size)
         g.seat(null)

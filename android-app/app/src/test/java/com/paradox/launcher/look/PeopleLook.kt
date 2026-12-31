@@ -2,7 +2,11 @@
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
 package com.paradox.launcher.look
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.paradox.launcher.ParadoxUiState
+import com.paradox.launcher.account.NameAnswer
 import com.paradox.launcher.account.AccountFlow
 import com.paradox.launcher.account.AccountHost
 import com.paradox.launcher.account.ParadoxId
@@ -40,9 +44,10 @@ import org.junit.Test
 
 /** The pages about people: friends, the player, the seats of a game, and making an account. The people here are made up, and only for the tests. */
 class PeopleLook : PagesLookBase() {
-    private inner class Folk(override var social: Social) : FriendWork {
+    private inner class Folk(first: Social, val owner: String = "") : FriendWork {
+        override var social by mutableStateOf(first)
         val did = ArrayList<String>()
-        override val cards get() = FriendCards.of(social, solve = { if (it == NetTrouble.NO_ACCOUNT) "Make an account" else if (it == NetTrouble.UPDATE_FIRST) "Update Paradox" else null })
+        override val cards get() = FriendCards.of(social, solve = { if (it == NetTrouble.NO_ACCOUNT) "Make an account" else if (it == NetTrouble.UPDATE_FIRST) "Update Paradox" else if (it.name.startsWith("NAME")) "Take another name" else null }, owner = owner)
         override fun person(name: String) { did += name }
         override fun add() { did += "+" }
         override fun solve(what: NetTrouble) { did += what.name }
@@ -94,6 +99,7 @@ class PeopleLook : PagesLookBase() {
             val alone = people(Folk(Social(open = true)), PlayerProfile("Marina", account = true)); wrong += show(alone, screen).look("friends_none", alone)
             assertEquals("adding one is all there is", 1, alone.count)
             for (what in NetTrouble.entries) { val page = people(Folk(Social(trouble = what, code = when (what) { NetTrouble.NAME_KEPT -> "AB12-CD34"; NetTrouble.BANNED -> "499700 2"; else -> "" })), PlayerProfile()); wrong += show(page, screen).look("friends_${what.name.lowercase()}", page) }
+            val mine = people(Folk(Social(trouble = NetTrouble.NAME_KEPT, code = "ab12cd34ef56"), "paradox"), PlayerProfile("paradox", account = true)); wrong += show(mine, screen).look("friends_owner", mine)
             val new = people(Folk(Social()), PlayerProfile(), about = true); val shown = show(new, screen); wrong += shown.look("you_new", new)
             assertTrue(shown.said("No account yet"))
         }
@@ -111,7 +117,7 @@ class PeopleLook : PagesLookBase() {
 
     // ---- the seats of a game ------------------------------------------------------------------
 
-    private class Seats(override val seats: List<SeatCard>, override val online: Boolean) : SeatWork {
+    private class Seats(override val seats: List<SeatCard>, override val online: Boolean, override val id: String = "none") : SeatWork {
         val did = ArrayList<Int>()
         override val players = "2 to ${seats.size} players"
         override fun change(seat: Int) { did += seat }
@@ -138,6 +144,25 @@ class PeopleLook : PagesLookBase() {
         assertEquals("", wrong.joinToString("\n"))
     }
 
+    /** Whoever comes because a friend is playing finds them right here, chosen, and one press away. */
+    @Test fun friendsWhoPlayStandBesideTheSeats() {
+        val wrong = ArrayList<String>(); var fewest = 99
+        fun playing(n: Int) = Social(open = true, friends = (0 until n).map { Person(if (it == 1) wide else "mika_$it", "FOX", Being.PLAYING, game, 24, places = 2) } + Person("elsewhere", "CAT", Being.PLAYING, far, 5, places = 2) +
+            Person("no_place", "CAT", Being.PLAYING, game, 5, places = 2, taken = 2) + Person("juno", "CAT", Being.ONLINE))
+        for (screen in Screen.all) for ((which, look) in listOf("house" to Look.HOUSE, "lighthouse" to dressed)) for (n in listOf(1, 2, 4)) for (friends in listOf(1, 9)) {
+            val folk = Folk(playing(friends)); val page = TogetherPage(around(look, soft = "back.webp"), Seats(seats(n, n == 4), online = true, id = game.id), folk); val shown = show(page, screen); val near = page.count - n - 1
+            assertTrue("$screen $n $friends: $near", near in 1..friends); if (friends > 1) fewest = minOf(fewest, near)
+            assertTrue(page.seated); assertEquals("the first friend is chosen", n + 1, page.at); wrong += shown.look("seats_near_${which}_${n}_$friends", page)
+            page.press(Act.YES, false); assertEquals(listOf("mika_0"), folk.did); page.choose(page.count - 1); shown.play(220); wrong += shown.look("seats_near_${which}_${n}_${friends}_last", page)
+            // They stop: the page has the seats again, and something of it is chosen.
+            folk.social = playing(0); shown.play(300); assertEquals(n + 1, page.count); assertTrue(page.at in 0..n)
+        }
+        assertEquals("", wrong.joinToString("\n")); assertTrue("room for $fewest at least", fewest >= 1)
+        // On one device only, and for another game, nobody stands there.
+        assertEquals(2, TogetherPage(around(dressed), Seats(seats(2, false), online = false, id = game.id), Folk(playing(3))).also { show(it, Screen.TV) }.count)
+        assertEquals(3, TogetherPage(around(dressed), Seats(seats(2, false), online = true, id = "third"), Folk(playing(3))).also { show(it, Screen.TV) }.count)
+    }
+
     @Test fun theSeatsWithButtonsAndAFinger() {
         val table = Seats(seats(4, true), online = true); val folk = Folk(some); val page = TogetherPage(around(dressed), table, folk); val shown = show(page, Screen.TV)
         assertTrue(page.seated); page.press(Act.RIGHT, false); page.press(Act.YES, false); assertEquals(listOf(1), table.did)
@@ -149,6 +174,11 @@ class PeopleLook : PagesLookBase() {
         // Without the network the last card leads to the page that says why.
         val shut = TogetherPage(around(dressed), Seats(seats(2, false), online = true), Folk(Social())); show(shut, Screen.TV); shut.choose(2); shut.press(Act.YES, false); assertFalse(shut.seated)
         // A game that is only played on one device has no such card, and one for a single player only has the friends.
+        // Without a name yet: the reason is a whole sentence there too, not one that begins in the middle.
+        for (screen in Screen.all) {
+            val nameless = TogetherPage(around(dressed), Seats(seats(2, false), online = true), Folk(Social(trouble = NetTrouble.NO_ACCOUNT))); val seen = show(nameless, screen)
+            nameless.choose(2); seen.play(260); NetTrouble.NO_ACCOUNT.let { assertTrue(seen.said("${it.title}. ${it.text}")) }; assertEquals("", seen.look("seats_nameless", nameless).joinToString("\n"))
+        }
         assertEquals(2, TogetherPage(around(dressed), Seats(seats(2, false), online = false), folk).also { show(it, Screen.TV) }.count)
         TogetherPage(around(dressed), null, folk).let { alone -> val seen = show(alone, Screen.TV); assertFalse(alone.seated); assertEquals("", seen.look("seats_none", alone).joinToString("\n")) }
     }
@@ -160,6 +190,9 @@ class PeopleLook : PagesLookBase() {
         override fun saveFile(id: ParadoxId, done: (Boolean) -> Unit) = done(saves)
         override fun openFile(done: (String?) -> Unit) = done("nonsense")
         override fun ready(id: ParadoxId) = true
+        var says = NameAnswer.FREE
+        override fun free(name: String, done: (NameAnswer) -> Unit) = done(says)
+        override fun rename(to: ParadoxId, done: (NameAnswer) -> Unit) = done(says)
     }
 
     @Test fun anAccount() {
@@ -169,15 +202,16 @@ class PeopleLook : PagesLookBase() {
             fun see(name: String) { shown.play(260); wrong += shown.look("account_$name", page) }
             fun press(words: String) = shown.words(words).let { (x, y) -> shown.tap(x, y); shown.play(200) }
             see("1"); press("I already have an ID file"); see("1_wrong")
-            host.typed = wide; press("Type a name"); see("1_named"); press("Continue"); see("2")
-            assertFalse("the way on isn't there yet", shown.said("Continue")); press("Save the file"); see("2_saved"); press("I have a backup"); see("2_ticked")
+            host.typed = wide; host.says = NameAnswer.TAKEN; press("Type a name"); see("1_taken"); assertFalse("no way on with a name that somebody has", shown.said("Continue"))
+            host.says = NameAnswer.FREE; press("@$wide"); see("1_named"); assertTrue(shown.said("@$wide is free.")); press("Continue"); see("2")
+            assertFalse("the way on isn't there yet", shown.said("Continue")); press("Save the file"); see("2_saved"); assertFalse("a tick that isn't there says nothing", shown.said("No")); press("I have a backup"); see("2_ticked")
             assertTrue(page.back()); shown.play(200); assertTrue("one step back, nothing is lost", shown.said("Pick your @name")); press("Continue"); press("Continue"); see("3")
             closed = 0; press("Add a friend"); assertEquals("the page is over, and the next one opens", 1 to 1, closed to friend)
         }
         val broken = AccountPage(around(), AccountFlow(Host(saves = false))) {}; val shown = show(broken, Screen.SQUARE)
         for (words in listOf("Type a name", "Continue", "Save the file")) shown.words(words).let { (x, y) -> shown.tap(x, y); shown.play(200) }
         wrong += shown.look("account_not_saved", broken)
-        val other = AccountPage(around(), AccountFlow(Host("mika"), ParadoxId.create("the_last_keeper"))) {}; wrong += show(other, Screen.PHONE).look("account_rename", other)
+        val other = AccountPage(around(), AccountFlow(Host("mika"), ParadoxId.create("the_last_keeper")), "Someone else is @the_last_keeper, or looks almost the same. That's why friends can't add you yet.") {}; wrong += show(other, Screen.PHONE).look("account_rename", other)
         assertEquals("", wrong.joinToString("\n"))
     }
 }

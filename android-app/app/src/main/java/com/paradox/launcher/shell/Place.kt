@@ -11,8 +11,8 @@ import com.paradox.launcher.skin.Look
 /** Something the player is in. The top one gets the buttons and is drawn last. */
 interface Place {
     val name: String
-    /** What it wears. */
-    val look: Look get() = Look.HOUSE
+    /** What it wears: the game in front, so nearly always `around.look()`. Every place has to say it. The update window once didn't, and was the only plain one. */
+    val look: Look
     /** What the buttons do here, for the line at the lower right. */
     val hints: List<Hint> get() = emptyList()
     /** Nothing below it can be seen. A window over a page isn't full. */

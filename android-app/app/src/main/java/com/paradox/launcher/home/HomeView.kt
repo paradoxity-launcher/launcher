@@ -302,7 +302,7 @@ private fun Menu(home: HomePlace, i: Int, page: HomePage) = Box(Modifier.fillMax
         page.why?.let { w -> Box(Modifier.fillMaxWidth().height(units.tall(80).dp).padding(horizontal = 4.dp).wrapContentHeight(Alignment.Bottom, unbounded = true).padding(bottom = 16.dp)) { TwoWords(w.first, w.then, lines = 3) } }
         // The one with the cloud stands in the line under them, and Down from the last one leads to it.
         page.buttons.forEachIndexed { n, b ->
-            if (b.cloud == null) BigButton(b.words, front && n == home.item || !front && n == 0, { home.tap(page.id, n) }, note = b.note, down = front && n == home.down, part = b.part, hold = more)
+            if (b.cloud == null) BigButton(b.words, front && n == home.item || !front && n == 0, { home.tap(page.id, n) }, note = b.note, down = front && n == home.down, part = b.part, hold = more, brief = b.brief)
         }
     }
 }

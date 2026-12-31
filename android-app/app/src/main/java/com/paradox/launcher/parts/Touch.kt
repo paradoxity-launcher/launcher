@@ -46,11 +46,11 @@ fun rememberFinger(): Finger {
 fun Modifier.tap(finger: Finger, press: (() -> Unit)?, hold: (() -> Unit)? = null, role: Role = Role.Button): Modifier =
     if (press == null || !finger.awake) this else combinedClickable(finger.source, indication = null, role = role, onLongClick = hold, onClick = press)
 
-/** Something that stands [behind] is drawn, but it can't be pressed, and nobody who listens to the screen hears it. */
+/** Something that stands [behind] is drawn, but it can't be pressed, and nobody who listens to the screen hears it. Nothing in it wakes up again by itself. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun Behind(behind: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
-    Box(if (behind) modifier.clearAndSetSemantics { invisibleToUser() } else modifier) { CompositionLocalProvider(LocalAwake provides !behind, content = content) }
+    Box(if (behind) modifier.clearAndSetSemantics { invisibleToUser() } else modifier) { CompositionLocalProvider(LocalAwake provides (LocalAwake.current && !behind), content = content) }
 
 /** How everything arrives: quickly, and softly at the end. */
 internal val Arrive = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)

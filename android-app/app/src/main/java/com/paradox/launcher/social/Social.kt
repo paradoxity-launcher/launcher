@@ -34,7 +34,9 @@ data class Person(
     val achievements: Int = 0,
     val newest: String = "",
     /** Games both have. */
-    val shared: List<GameRef> = emptyList()
+    val shared: List<GameRef> = emptyList(),
+    /** What they were called until not long ago. */
+    val was: String = ""
 ) {
     val mark: Mark get() = Mark(name, PictureColor.of(face, name))
     val free: Int get() = (places - party.size - taken).coerceAtLeast(0)
@@ -50,13 +52,13 @@ data class Invite(val from: String, val game: GameRef, val atMs: Long)
 /** Why there is nobody to see. */
 enum class NetTrouble(val title: String, val text: String) {
     CLOSED("Not open yet", "Friends and invites come with it. Playing together on one device already works."),
-    NO_ACCOUNT("Make your account first", "All it needs is a name. No mail address, no phone number."),
+    NO_ACCOUNT("Pick your @name first", "Friends find you with it, and then you add them here. It takes only a name: no mail address, no phone number."),
     CONNECTING("Connecting", "One moment."),
     UPDATE_FIRST("Update first", "There is a newer version, and playing with others needs it. Your games work without it."),
     NO_CONNECTION("No connection", "Paradox keeps trying. Your games work without it."),
-    NAME_TAKEN("Someone else has your name", "Take another one, here or under You, My ID file. Your account, saves and friends stay."),
-    NAME_REFUSED("Your name is not allowed", "Take another one, here or under You, My ID file. Your account, saves and friends stay."),
-    NAME_KEPT("Your name is kept back", "Friends and the cloud need another one, here or under You, My ID file. Your account and saves stay."),
+    NAME_TAKEN("Pick another @name first", "Someone else has yours, or one that looks almost the same. Your account and your saves stay."),
+    NAME_REFUSED("Pick another @name first", "Yours is not allowed. Your account and your saves stay."),
+    NAME_KEPT("Pick another @name first", "Yours is kept back, so that nobody can pose as us. Your account and your saves stay."),
     BANNED("This account is banned", "Your games work as before.")
 }
 
@@ -79,8 +81,7 @@ data class Social(
     /** What the trouble means for this player. */
     val why: String get() = when {
         trouble == NetTrouble.BANNED -> banned(code)
-        code.isEmpty() -> trouble.text
-        else -> "${trouble.text} Your code: $code."
+        else -> trouble.text
     }
 
     /** Why the cloud doesn't take this player's saves either. Null: nothing that waiting wouldn't solve. */
@@ -125,6 +126,8 @@ interface NetworkService {
     suspend fun forget(): Boolean
     /** Null: go on and start the game. Otherwise why not. */
     suspend fun join(name: String): String?
+    /** Somebody looks at their friends (1), or stops doing that (-1). Without a connection the next try then comes in seconds, not in minutes. */
+    fun looks(by: Int) {}
 }
 
 /** "499700 2": the hour it ends, counted from 1970 (0: never), and the reason. A server from before that says neither. */

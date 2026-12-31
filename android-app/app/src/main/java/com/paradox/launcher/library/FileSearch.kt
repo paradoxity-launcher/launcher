@@ -42,7 +42,13 @@ class QuietFolders(private val file: File, private val sure: (File) -> Boolean) 
     }
     private var changed = false
 
-    @Synchronized fun still(folder: File): Boolean = times[folder.path].let { it != null && it == folder.lastModified() }
+    /**
+     * True for the first look of a start: then a big folder without a game is taken as it was, also when something changed in it. A game that writes
+     * its own files there made the next start wait six seconds. [FolderWatch] looks properly as soon as the page is there.
+     */
+    @Volatile var asBefore = false
+
+    @Synchronized fun still(folder: File): Boolean = times[folder.path].let { it != null && (asBefore || it == folder.lastModified()) }
 
     @Synchronized fun note(folder: File, time: Long, names: Int) {
         if (names < BIG || time <= 0 || '\n' in folder.path || !sure(folder)) return

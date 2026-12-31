@@ -55,6 +55,9 @@ class MultiplayerController(
 
     init { players?.invite = ::inviteRow }
 
+    /** A page with friends is on the screen (1), or gone (-1). */
+    fun looks(by: Int) = network().looks(by)
+
     /** They are in this very game already: there is nothing to join or to invite to. */
     fun sharesGame(p: Person) = p.name == host.with
 

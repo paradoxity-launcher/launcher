@@ -49,6 +49,7 @@ class FileSearchTest {
         File(big, "new.paradox").delete(); found(QuietFolders(notes) { true })
         assertEquals(1, notes.readLines().size)
         put("data/textures/another.paradox"); big.setLastModified(time + 5000)
+        assertEquals("the first look of a start doesn't wait for it", listOf("game.paradox"), found(QuietFolders(notes) { true }.apply { asBefore = true }))
         assertEquals("something changed there", setOf("game.paradox", "another.paradox"), found(QuietFolders(notes) { true }).toSet())
     }
 

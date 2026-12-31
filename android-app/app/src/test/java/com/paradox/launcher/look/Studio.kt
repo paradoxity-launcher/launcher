@@ -26,16 +26,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.WindowRecomposerPolicy
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.compose.ui.unit.Density
+import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.ViewModelProvider
 import com.paradox.launcher.MainActivity
 import com.paradox.launcher.ParadoxUiState
 import com.paradox.launcher.ParadoxViewModel
+import com.paradox.launcher.R
 import com.paradox.launcher.debug.ScreenCheck
 import com.paradox.launcher.parts.Hands
 import com.paradox.launcher.parts.LocalHands
 import com.paradox.launcher.shell.Units
+import com.paradox.launcher.skin.HouseSkin
 import com.paradox.launcher.skin.Look
 import com.paradox.launcher.skin.SignSet
+import com.paradox.launcher.skin.SkinFolder
 import java.io.File
 import java.time.Duration
 import java.util.Locale
@@ -75,6 +79,13 @@ object Studio {
     /** With PARADOX_WEAR=<folder> all pages are looked at in the look of a real game, else in our own sample's. */
     val worn: File? = System.getenv("PARADOX_WEAR")?.let(::File)
     val sample: File = worn ?: File("../../tools/skin/samples/lighthouse")
+
+    /** Every look there is: the plain one, our sample, and those of the real games where they lie. They are not part of the public source. [room]: for the letters. */
+    fun looks(room: File): List<Look> {
+        val read = SkinFolder(room, requireNotNull(ResourcesCompat.getFont(RuntimeEnvironment.getApplication(), R.font.archivo_regular)))
+        val games = File("src/looksPrivate/assets/looks").listFiles { f: File -> File(f, "skin.json").isFile }.orEmpty().sortedBy { it.name }
+        return listOf(Look(HouseSkin.skin)) + (listOf(File("../../tools/skin/samples/lighthouse")) + games).map { requireNotNull(read.read(it.name, it)) { it.name } }
+    }
 
     /** An open screen. Time only goes on when [pass] says so. */
     class Shown(val view: View, val screen: Screen, private val clock: BroadcastFrameClock, private val touch: (MotionEvent) -> Unit = { view.dispatchTouchEvent(it) }) {

@@ -64,7 +64,8 @@ data class UpdatesState(
             catalog.entries.filter { it.kind == "game" }.mapNotNull { e ->
                 val installed = games.firstOrNull { it.id == e.id && !it.isDemoEntry && it.archivePath != null }
                 // A refused pack is offered again even when it claims to be the current build.
-                if (installed != null && installed.refusal.isBlank() && installed.build.isNotBlank() && installed.build == e.build) null
+                // An update never leads back to an older version ("1.2 to 1.1", seen on 2026-12-31).
+                if (installed != null && installed.refusal.isBlank() && installed.build.isNotBlank() && (installed.build == e.build || UpdateNews.isAhead(e, installed.build, installed.version))) null
                 else GameUpdate(e, installed, e.downloadFrom(installed?.build?.takeIf { it.isNotBlank() }))
             }
 

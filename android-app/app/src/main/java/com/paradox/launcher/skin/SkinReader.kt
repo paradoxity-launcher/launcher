@@ -44,7 +44,7 @@ object SkinReader {
                 GoalSheet(p.need("file"), p.count("columns", 1), p.count("rows", 1), p.optInt("states", 1).coerceIn(1, 3), p.number("room") ?: 0f,
                     p.optJSONArray("full")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() }.orEmpty())
             },
-            signs = o.part("signs", null) { signs(it, dots = o.optBoolean("pixel")) },
+            signs = o.part("signs", null) { signs(it, dots = it.optBoolean("pixel", o.optBoolean("pixel"))) },
             sounds = o.part("sounds", emptyMap()) { p -> p.keys().asSequence().mapNotNull { k -> p.file(k)?.let { k to it } }.toMap() },
             counter = o.optString("counter").takeIf { it == "left" || it == "right" },
             square = o.part("square", null, ::pieces),
@@ -133,7 +133,7 @@ object SkinReader {
     }
 
     private val hex = Regex("#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?")
-    private val fileName = Regex("[A-Za-z0-9_-]+\\.(webp|png|jpg|wav|mp3|ogg|woff|ttf|otf)")
+    private val fileName = Regex("[A-Za-z0-9_-]+\\.(webp|png|jpg|wav|mp3|ogg|m4a|woff|ttf|otf)")
 
     /** `#rrggbb` or `#rrggbbaa`. */
     fun colour(text: String?): Color? {

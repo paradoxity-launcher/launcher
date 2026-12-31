@@ -73,7 +73,21 @@ class PeopleTest {
 
     @Test fun withoutANetworkThereIsOneCardThatSaysWhy() {
         val kept = FriendCards.of(Social(trouble = NetTrouble.NAME_KEPT, code = "AB12"), solve = { "Another name" }).single() as FriendCard.Trouble
-        assertEquals("Another name", kept.does); assertTrue(kept.text, kept.text.endsWith("Your account and saves stay. Your code: AB12."))
+        assertEquals("Another name", kept.does); assertFalse("a code says nothing to a player", "AB12" in kept.text)
+        // They came to add a friend. Whatever is missing about themselves, that stays what the card is for.
+        for (t in listOf(NetTrouble.NO_ACCOUNT, NetTrouble.NAME_TAKEN, NetTrouble.NAME_REFUSED, NetTrouble.NAME_KEPT)) {
+            assertTrue(t.name, (FriendCards.of(Social(trouble = t), solve = { "x" }).single() as FriendCard.Trouble).adds); assertEquals("Not online yet", FriendCards.sum(Social(trouble = t)))
+        }
+        for (t in listOf(NetTrouble.UPDATE_FIRST, NetTrouble.BANNED, NetTrouble.CONNECTING)) assertFalse(t.name, (FriendCards.of(Social(trouble = t), solve = { "x" }).single() as FriendCard.Trouble).adds)
+        // Over a running game there is nothing to press, so it says where.
+        val over = FriendCards.of(Social(trouble = NetTrouble.NO_ACCOUNT)).single() as FriendCard.Trouble
+        assertFalse(over.adds); assertTrue(over.text, over.text.endsWith("under Friends, when you leave the game."))
+        // Somebody with another name than yesterday is still somebody they know.
+        val luna = FriendCards.of(Social(open = true, friends = listOf(Person("luna", "", seen = "today", was = "mika")))).first { it.key == "luna" } as FriendCard.Someone
+        assertEquals("Last seen today\nWas @mika before.", luna.more)
+        // The owner gives the name to themselves, and needs the code for it. Another name is no way out for them.
+        val mine = FriendCards.of(Social(trouble = NetTrouble.NAME_KEPT, code = "ab12"), solve = { "x" }, owner = "paradox").single() as FriendCard.Trouble
+        assertEquals("@paradox waits for you", mine.title); assertTrue(mine.text, "Name: paradox. Code: ab12." in mine.text)
         // A ban says until when and why. An hour that is over soon, and one that never is.
         val soon = 499_700L * 3600
         val day = java.time.Instant.ofEpochSecond(soon).atZone(java.time.ZoneId.systemDefault())

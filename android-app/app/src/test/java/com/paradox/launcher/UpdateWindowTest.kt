@@ -48,7 +48,7 @@ class UpdateWindowTest {
     }
     private fun open(work: Work) = UpdateWindow(around, work)
     private fun UpdateWindow.go(vararg acts: Act) = acts.forEach { press(it, false); released(it) }
-    private fun UpdateWindow.button() = words().replace('\u00a0', ' ')
+    private fun UpdateWindow.button() = words().let { (says, size) -> if (size.isEmpty()) says else "$says, $size" }.replace('\u00a0', ' ')
 
     @Test fun whatTheButtonSays() {
         fun says(things: List<News>, u: UpdatesState = UpdatesState()) = open(Work(things, u)).let { it.title() to it.button() }

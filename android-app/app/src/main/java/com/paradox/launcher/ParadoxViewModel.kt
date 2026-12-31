@@ -5,6 +5,7 @@ package com.paradox.launcher
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Environment
 import android.os.SystemClock
@@ -50,6 +51,7 @@ import com.paradox.launcher.input.Layers
 import com.paradox.launcher.keyboard.KeyboardController
 import com.paradox.launcher.keyboard.PrefsKeyboardMemory
 import com.paradox.launcher.keyboard.TextRequest
+import com.paradox.launcher.library.FolderWatch
 import com.paradox.launcher.library.ArtSlot
 import com.paradox.launcher.library.FileSearch
 import com.paradox.launcher.library.LauncherGameActions
@@ -103,11 +105,15 @@ import com.paradox.launcher.shell.Shell
 import com.paradox.launcher.shell.StartClock
 import com.paradox.launcher.skin.AppLooks
 import com.paradox.launcher.skin.LookFiles
+import com.paradox.launcher.skin.MadeLooks
+import com.paradox.launcher.skin.SkinMaker
+import com.paradox.launcher.skin.SkinQueue
 import com.paradox.launcher.social.LauncherPeople
 import com.paradox.launcher.social.MultiplayerController
 import com.paradox.launcher.social.Social
 import com.paradox.launcher.update.ApkFile
 import com.paradox.launcher.update.ArtRef
+import com.paradox.launcher.update.AutoUpdate
 import com.paradox.launcher.update.Catalog
 import com.paradox.launcher.update.CatalogEntry
 import com.paradox.launcher.update.FeedClient
@@ -250,6 +256,9 @@ sealed interface LauncherEvent {
     data object AllowInstalls : LauncherEvent
 }
 
+/** Free room before a game is asked for its look: for its program, unpacked, and the look. */
+private const val LOOK_ROOM = 64L shl 20
+
 class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences("paradox_prefs", Context.MODE_PRIVATE)
@@ -268,7 +277,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     val shell: Shell by lazy { Shell(this, app, prefs, viewModelScope) }
     /** The launcher is what the player looks at, not a game or another app. */
     var inFront = false
-        set(value) { field = value; shell.front() }
+        set(value) { field = value; shell.front(); watchFolders(value) }
 
     private val _uiState = MutableStateFlow(ParadoxUiState())
     val uiState: StateFlow<ParadoxUiState> = _uiState.asStateFlow()
@@ -280,6 +289,11 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Settings load + first library scan. Declared before init {} so initialize() can set it. */
     private var initJob: Job? = null
+
+    // Looking at the games' files: the first look starts from init {}, too.
+    private val scanning = Any()
+    private val folders = FolderWatch { packFiles(settings()).also { quietFolders.save() } }
+    private var watching: Job? = null
 
     // Game updates. Declared before init {} too: initialize() reads feedConfig.
     private val feedConfig = FeedConfig(BuildConfig.FEED_URL, BuildConfig.FEED_KEY)
@@ -353,7 +367,9 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             }
             configureArt(settings.deviceClass ?: caps.detectedTier)
             StartClock.note("settings")
+            quietFolders.asBefore = true
             val games = scan(settings)
+            quietFolders.asBefore = false
             StartClock.note("games read")
             people.start()
             saves.start()
@@ -376,6 +392,8 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             // A choice whose driver is gone counts as the phone's own, and says so in the settings.
             backToSystemDriver { id -> id != "global" && drivers.none { it.id == id } }
             restoreCachedCatalog()
+            skinQueue.look(games)
+            updateQuietly()
             lookForNews()
             maybeAutoCheckUpdates(settings)
         }
@@ -404,10 +422,12 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Library ---------------------------------------------------------------------------
 
-    private fun scan(settings: LauncherSettings): List<GameEntry> {
+    /** One after the other: a download that is done, a new look and a file somebody copied may all ask for it at once. */
+    private fun scan(settings: LauncherSettings): List<GameEntry> = synchronized(scanning) {
         GpackReader.artCacheDir = File(getApplication<Application>().cacheDir, "pack_art")
-        val paths = (settings.contentPaths + settings.extraContentPaths).distinct()
-        val found = GpackReader.scanDirectories(paths, quietFolders)
+        val files = packFiles(settings)
+        folders.reads(files)
+        val found = GpackReader.read(files)
         quietFolders.save()
         StartClock.note("files found")
         var scanned = found.map { it.copy(refusal = refusalOf(it.archivePath)) }
@@ -415,12 +435,36 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         // Without storage access the scan sees nothing, which must not count as the first look.
         if (storageGranted() && _uiState.value.discBuild == null) dropHalfDiscs(scanned)
         // The looks that came with the app are always there: for a start without any game, and for one that is still on its way.
-        val looks = appLooks.all.flatMap { one -> one.games.map { it to listOf(one.source) } }.toMap() + scanned.associate { it.id to it.looks + listOfNotNull(appLooks.of(it.id, it.group)) }
+        val looks = appLooks.all.flatMap { one -> one.games.map { it to listOf(one.source) } }.toMap() + scanned.associate { g ->
+            // What a game made of the player's own copy goes before ours, so whoever builds the app with its looks inside sees what everybody sees.
+            g.id to g.looks + listOfNotNull(if (g.makesSkin) madeLooks.worn(g.id, g.build) else null, appLooks.of(g.id, g.group))
+        }
         val worn = lookFiles.bring(looks, tidy = storageGranted())
         scanned = scanned.map { it.copy(looks = listOfNotNull(worn[it.id])) }
         if (storageGranted()) dataPins.adoptExisting(scanned.mapNotNull { g -> g.dataPackPath?.takeIf { g.requiresCopy.isBlank() }?.let { g.id to it } })
         scanned = scanned.map { g -> g.dataPackPath?.takeIf { g.requiresCopy.isNotBlank() }?.let { g.copy(copyUnsure = !dataPins.fits(g.id, it, g.copyList)) } ?: g }
-        return scanned.map { mergeStored(it, settings.globalProfile) }
+        scanned.map { mergeStored(it, settings.globalProfile) }
+    }
+
+    private fun packFiles(s: LauncherSettings) = GpackReader.filesIn((s.contentPaths + s.extraContentPaths).distinct(), quietFolders)
+
+    /** A game that is put into the folder while the launcher is open shows up by itself. Not while a game runs: then nobody looks at the launcher. */
+    private fun watchFolders(on: Boolean) {
+        watching?.cancel()
+        if (on) watching = viewModelScope.launch(Dispatchers.IO) {
+            initJob?.join()
+            while (true) {
+                folders.news()
+                val st = _uiState.value
+                // The launcher writes there itself, and looks at the games when it is done.
+                if (st.discBuild != null || st.updates.running != null) { delay(FolderWatch.SETTLED); continue }
+                val had = st.allGames.filter { !it.remote }.mapTo(HashSet()) { it.id }
+                val games = scan(st.settings)
+                applyScan(games)
+                val new = games.filter { it.id !in had }
+                if (new.size == 1) showBanner("${new[0].title} was added.") else if (new.isNotEmpty()) showBanner("${new.size} games were added.")
+            }
+        }
     }
 
     /** Only on the phone's own storage: a memory card may have been written to by a PC. */
@@ -430,8 +474,21 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val appLooks by lazy { AppLooks { name -> runCatching { getApplication<Application>().assets.open(name) }.getOrNull() } }
+    private val skins by lazy { File(getApplication<Application>().filesDir, "skins") }
+    private val madeLooks by lazy { MadeLooks(skins, File(getApplication<Application>().noBackupFilesDir, "skin_tries.json"), BuildConfig.VERSION_CODE.toLong()) }
+    private val skinMaker by lazy { SkinMaker(getApplication()) }
+
+    /**
+     * Every installed game that makes its own look has one. Beside the app's other files: from its cache Android may refuse to move anything.
+     * A look needs a few megabytes, so a game that has no room yet to unpack itself for playing can make it all the same.
+     */
+    private val skinQueue by lazy {
+        SkinQueue(viewModelScope, madeLooks, File(getApplication<Application>().noBackupFilesDir, "skin_work"),
+            data = { dataPins.rootOf(it.id) }, make = { g, into -> skinMaker.make(g, dataPins.rootOf(g.id), into) }, end = skinMaker::end,
+            able = { it.refusal.isBlank() && !it.needsDisc && !it.needsCopy && !runnerAlive() && freeRoom() > LOOK_ROOM && notGenuine(it) == null }, done = ::rescanQuietly)
+    }
     private val lookFiles by lazy {
-        LookFiles(File(getApplication<Application>().filesDir, "skins")) { pack, into -> if (AppLooks.isHere(pack)) appLooks.copy(pack, into) else NativePortBridge.packLook(pack, into) }
+        LookFiles(skins) { pack, into -> if (AppLooks.isHere(pack)) appLooks.copy(pack, into) else NativePortBridge.packLook(pack, into) }
     }
 
     /** Disc data packs this device built. */
@@ -465,17 +522,26 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** What stops [game] from starting, as a message for the player, or null. */
-    private fun startProblem(game: GameEntry): String? {
+    private fun startProblem(game: GameEntry): String? = notGenuine(game) ?: noRoom(game)
+
+    private fun noRoom(game: GameEntry): String? {
+        val missing = Fits.roomMissing(game.needsRoomMb * 1_048_576L, freeRoom()) { unpacked.bytes(game.id) }
+        return if (missing > 0) "${game.title} has to unpack itself first. Free ${formatByteSize(missing)} on this device for it." else null
+    }
+
+    private fun freeRoom(): Long = runCatching { getApplication<Application>().noBackupFilesDir.usableSpace }.getOrDefault(Long.MAX_VALUE)
+
+    /** Somebody changed the game or its data after they were made. As a message for the player, or null. */
+    private fun notGenuine(game: GameEntry): String? {
         val why = game.archivePath?.let(NativePortBridge::packRefusal).orEmpty()
         if (why.isNotEmpty()) {
             val again = _uiState.value.updates.catalog?.entries.orEmpty().any { it.id == game.id }
             return "Not started: $why." + if (again) " Update it to get the original." else ""
         }
-        val missing = Fits.roomMissing(game.needsRoomMb * 1_048_576L, runCatching { getApplication<Application>().noBackupFilesDir.usableSpace }.getOrDefault(Long.MAX_VALUE)) { unpacked.bytes(game.id) }
-        if (missing > 0) return "${game.title} has to unpack itself first. Free ${formatByteSize(missing)} on this device for it."
         val data = game.dataPackPath ?: return null
         dataPins.settle(game.id, data)
         return if (BuildConfig.DEBUG || BuildConfig.OWN || dataPins.matches(game.id, data)) null
+        else if (game.requiresCopy.isNotBlank()) "Not started: your copy was changed after it was compared. Remove it, then add it again."
         else "Not started: the disc data was changed after it was built. Remove it, then add your disc again."
     }
 
@@ -618,6 +684,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     private fun rescanQuietly() {
         val games = scan(settings())
         _uiState.update { withLibrary(it, games, it.updates.catalog) }
+        skinQueue.look(games)
     }
 
     fun setTouchMode(touch: Boolean) {
@@ -635,14 +702,20 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The window has shown everything there is now: it doesn't open by itself again for it. */
     fun newsSeen() {
-        prefs.edit().putString("seen_news", UpdateNews.key(news(_uiState.value))).apply()
+        prefs.edit().putString("seen_news", UpdateNews.key(toShow(_uiState.value))).apply()
         _uiState.update { it.copy(newsWaiting = false) }
     }
 
     /** After a check, and at the start: is there something the player has not been shown? */
     private fun lookForNews() = _uiState.update { st ->
-        val news = news(st)
+        val news = toShow(st)
         st.copy(newsWaiting = news.isNotEmpty() && st.updates.running == null && prefs.getString("seen_news", null) != UpdateNews.key(news))
+    }
+
+    /** What loads by itself, or was tried, opens no window. The number beside Settings still counts it. */
+    private fun toShow(st: ParadoxUiState): List<News> {
+        val quietly = byItself(st) + quiet
+        return news(st).filter { it.id !in quietly }
     }
 
     /** What [updateAll] still has to do. The launcher goes last: installing it closes the app. */
@@ -656,8 +729,41 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         it.copy(updates = it.updates.copy(troubles = if (e == null || e is UpdateCancelled) t - id else t + (id to Trouble.why(e))))
     }
 
+    // ---- Updates that load by themselves (the kit's docs/UPDATES.md) -----------------------------------
+
+    /** Began by itself: it says when it is done, and nothing when it didn't work. */
+    private val quiet: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Paused by hand. They wait until somebody picks them again. */
+    private var stoppedUpdates: Set<String>
+        get() = prefs.getStringSet("stopped_updates", null).orEmpty()
+        set(marks) = prefs.edit().putStringSet("stopped_updates", marks).apply()
+
+    /** Loading costs nothing here: Wi-Fi or a cable, and nobody marked it as limited. Without any network: no. */
+    private fun freeNetwork(): Boolean =
+        runCatching { getApplication<Application>().getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false }.getOrDefault(false)
+
+    private fun byItself(st: ParadoxUiState): List<String> = if (st.settings.autoUpdateGames && freeNetwork()) AutoUpdate.of(st.updates, stoppedUpdates) else emptyList()
+
+    /** Small updates of installed games, while nothing else is going on. */
+    private fun updateQuietly() {
+        val st = _uiState.value
+        if (!inFront || st.updates.running != null || st.updates.waiting.isNotEmpty() || st.discBuild != null || !storageGranted() || runnerAlive()) return
+        val ids = byItself(st).ifEmpty { return }
+        quiet += ids
+        updatesLeft = ids
+        nextUpdate()
+    }
+
+    fun setAutoUpdateGames(on: Boolean) {
+        updateSettings(settings().copy(autoUpdateGames = on))
+        if (on) updateQuietly()
+    }
+
     /** Loads these, one after the other. What loads already goes on, and the rest waits for its turn. */
     fun load(ids: List<String>) {
+        quiet -= ids.toSet()
+        stoppedUpdates = stoppedUpdates.filterTo(HashSet()) { it.substringBeforeLast(' ') !in ids }
         _uiState.update { it.copy(updates = it.updates.copy(troubles = it.updates.troubles - ids.toSet())) }
         val u = _uiState.value.updates
         updatesLeft = (u.waiting + ids.filter { it != u.running }).distinct()
@@ -680,10 +786,16 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Stops what loads, and everything that waits. What is here already stays. */
-    fun pauseLoading() { updatesLeft = emptyList(); cancelUpdate() }
+    fun pauseLoading() {
+        val u = _uiState.value.updates
+        stoppedUpdates = stoppedUpdates + (listOfNotNull(u.running) + u.waiting).mapNotNull { u.forGame(it) }.map(AutoUpdate::mark)
+        updatesLeft = emptyList()
+        cancelUpdate()
+    }
 
     private fun nextUpdate() {
-        val id = updatesLeft.firstOrNull() ?: return
+        // The rest of the news had to wait for what loaded by itself.
+        val id = updatesLeft.firstOrNull() ?: return if (quiet.isNotEmpty()) lookForNews() else Unit
         updatesLeft = updatesLeft.drop(1)
         val u = _uiState.value.updates
         when {
@@ -854,6 +966,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             val refused = game.activeMods.filter { NativePortBridge.packRefusal(it.path).isNotEmpty() }
             if (refused.isNotEmpty()) showBanner("Left out, not signed by the publisher: ${refused.joinToString { it.name }}.")
         }
+        skinQueue.hold()
         // Downloads stop while a game runs (disk, CPU and network stay the game's): resumed after.
         _uiState.value.updates.running?.let { id ->
             if (resumeAfterPlay == null) resumeAfterPlay = id
@@ -865,6 +978,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             // What was played on another device since then comes first.
             if (chosen) saves.cloud.go(game.id) else if (saves.cloud.before(game.id) != com.paradox.launcher.saves.CloudReady.GO) {
+                skinQueue.go()
                 withContext(Dispatchers.Main) { shell.stays(); saves.ask(game.id) { launch(game, withoutMods, visit, true) } }
                 return@launch
             }
@@ -948,7 +1062,10 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             var waited = 0
             while (alive && waited < 6_000) { delay(250); waited += 250; alive = driverManager.runnerAlive() }
             if (waited > 0) collectPlay(alive)
-            if (!alive) { crashGuard(); startNext() }
+            if (!alive) {
+                crashGuard()
+                if (next == null) { skinQueue.go(); updateQuietly() } else startNext()
+            }
         }
     }
 
@@ -1394,12 +1511,13 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Game updates and save backups (fields are declared above init {}) ---------------------
 
     /** Save backups go to /sdcard/ParadoxSaves (kept when the launcher is uninstalled); without
-     *  all-files access, to the app's own external folder (removed with the app). */
+     *  all-files access, to the app's own external folder (removed with the app). A second app beside the
+     *  player's launcher (build_apk.ps1 -Trial) has a folder of its own: theirs is neither read nor written. */
     fun saveVault(): SaveVault {
         val app = getApplication<Application>()
         @Suppress("DEPRECATION")
-        val root = if (storageGranted()) File(Environment.getExternalStorageDirectory(), "ParadoxSaves")
-        else File(app.getExternalFilesDir(null) ?: app.filesDir, "ParadoxSaves")
+        val name = if (BuildConfig.TRIAL) "ParadoxSaves trial" else "ParadoxSaves"
+        val root = if (storageGranted()) File(Environment.getExternalStorageDirectory(), name) else File(app.getExternalFilesDir(null) ?: app.filesDir, name)
         return SaveVault(app.filesDir, root) { id -> uiState.value.allGames.firstOrNull { it.id == id }?.cloudIn }
     }
 
@@ -1411,6 +1529,8 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         _uiState.update { st -> withLibrary(st, games, st.updates.catalog) }
         bring.arrived(games)
         checkCopies(games)
+        skinQueue.look(games)
+        updateQuietly()   // somebody may just have added an older version
     }
 
     /**
@@ -1541,7 +1661,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAutoUpdateCheck(on: Boolean) = updateSettings(settings().copy(autoUpdateCheck = on))
 
-    /** Fetches the signed catalog. Downloads only start when the player picks one. */
+    /** Fetches the signed catalog. Small updates of installed games follow by themselves, everything else when the player picks it. */
     fun checkForUpdates(manual: Boolean = true) {
         if (!feedConfig.configured) {
             if (manual) showBanner("This build has no update source.")
@@ -1568,6 +1688,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
                     launcher?.takeIf { !it.foreignSigner }?.let { "${it.entry.title} ${it.entry.version}".trim() },
                     if (n > 0) "$n game update${if (n == 1) "" else "s"}" else null
                 ).joinToString(" and ")
+                updateQuietly()
                 lookForNews()
                 if (manual) showBanner(if (news.isEmpty()) "Your games are up to date." else "$news available.")
             }.onFailure { e ->
@@ -1612,7 +1733,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         val target = installedFile ?: updater.resumeTarget(offer.entry) ?: downloadTarget(gameId, offer.entry.size) ?: run {
             val why = "There is no room for it: it needs ${formatByteSize(offer.entry.size)} free."
             _uiState.update { it.copy(updates = it.updates.copy(troubles = it.updates.troubles + (gameId to why))) }
-            showBanner("Not updated. $why")
+            if (gameId !in quiet) showBanner("Not updated. $why")
             return nextUpdate()
         }
         updateCancel.set(false)
@@ -1639,15 +1760,18 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
                 ))
             }
             result.onSuccess { r ->
-                showBanner(if (installedFile == null) "${offer.entry.title} is in your games."
-                    else "${offer.entry.title} is up to date." + if (r.reused > r.downloaded) " Only ${formatByteSize(r.downloaded)} had to load." else "")
+                showBanner(when {
+                    installedFile == null -> "${offer.entry.title} is in your games."
+                    gameId in quiet -> "${offer.entry.title} was updated${if (offer.entry.version.isBlank()) "" else " to ${offer.entry.version}"}."
+                    else -> "${offer.entry.title} is up to date." + if (r.reused > r.downloaded) " Only ${formatByteSize(r.downloaded)} had to load." else ""
+                })
             }.onFailure { e ->
                 val wasPausedForPlay = e is UpdateCancelled && pausedForPlay
                 if (!wasPausedForPlay && resumeAfterPlay == gameId) {
                     resumeAfterPlay = null
                     pausedForPlay = false
                 }
-                if (!wasPausedForPlay && !gone)
+                if (!wasPausedForPlay && !gone && (e is UpdateCancelled || gameId !in quiet))
                     showBanner(if (e is UpdateCancelled) "Download paused. It goes on where it stopped." else "Not updated. ${Trouble.why(e)}")
             }
             troubled(gameId, result.exceptionOrNull().takeIf { !gone })
@@ -1850,7 +1974,11 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val ok = File(path).delete()
             applyScan(scan(settings()))
-            showBanner(if (ok) "Removed ${g.title}'s disc data. Add disc builds it again." else "Could not remove $path.")
+            showBanner(when {
+                !ok -> "The file could not be removed."
+                g.requiresCopy.isNotBlank() -> "Your copy was removed. To play ${g.title} again, add it again."
+                else -> "Its disc data was removed. To play ${g.title} again, add your disc."
+            })
         }
     }
 
@@ -1877,7 +2005,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             _uiState.update { s ->
                 withLibrary(s, games, s.updates.catalog)
             }
-            showBanner(if (ok) "${g.title} is removed. Your saves stay." else "Could not remove $path.")
+            showBanner(if (ok) "${g.title} is removed. Your saves stay." else "The file could not be removed.")
         }
     }
 
@@ -2312,6 +2440,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             showDemoEntries = prefs.getBoolean("demo_entries", true),
             extraContentPaths = extra,
             autoUpdateCheck = prefs.getBoolean("auto_update_check", true),
+            autoUpdateGames = prefs.getBoolean("auto_update_games", true),
             globalProfile = globalProfile,
             titleMusic = prefs.getBoolean("title_music", true),
             dress = prefs.getBoolean("dress", true),
@@ -2339,6 +2468,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             .putBoolean("ticks", s.ticks)
             .putBoolean("demo_entries", s.showDemoEntries)
             .putBoolean("auto_update_check", s.autoUpdateCheck)
+            .putBoolean("auto_update_games", s.autoUpdateGames)
             .putString("extra_paths", s.extraContentPaths.joinToString("\n"))
             .putString("global_profile", gp.toString())
         if (!s.glyphAuto) e.putString("glyph_style", s.glyphStyle.name)

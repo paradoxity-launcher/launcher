@@ -87,8 +87,18 @@ private fun DrawScope.goal(look: Look, sheet: GoalSheet, picture: ImageBitmap, n
     val at = IntOffset(number % sheet.columns * w, (number / sheet.columns + shown * part) * h)
     val room = if (roomy && number !in sheet.full) sheet.room / 100 else 0f
     val b = size.toRect().let { Rect(it.left + it.width * room, it.top + it.height * room, it.right - it.width * room, it.bottom - it.height * room) }
-    drawImage(picture, at, IntSize(w, h), IntOffset(b.left.toInt(), b.top.toInt()), IntSize(b.width.toInt(), b.height.toInt()),
-        colorFilter = if (state == GoalState.MISSING && sheet.states == 1) Grey else null, filterQuality = if (look.skin.pixel) FilterQuality.None else FilterQuality.Low)
+    piece(picture, at, IntSize(w, h), IntOffset(b.left.toInt(), b.top.toInt()), IntSize(b.width.toInt(), b.height.toInt()), look.skin.pixel, if (state == GoalState.MISSING && sheet.states == 1) Grey else null)
+}
+
+/**
+ * One picture of a sheet: [of] dots from [at]. While a picture is made bigger or smaller, the dots beside it are mixed into its edge. Where the
+ * next picture lies there, that is a thin line in its colour, so the outermost dots stay away on that side. [sharp]: every dot stays a square, and nothing is mixed.
+ */
+internal fun DrawScope.piece(sheet: ImageBitmap, at: IntOffset, of: IntSize, toAt: IntOffset, to: IntSize, sharp: Boolean, light: ColorFilter? = null) {
+    fun cut(nextToAnother: Boolean) = if (!sharp && nextToAnother) 1 else 0
+    val (l, t) = cut(at.x > 0) to cut(at.y > 0)
+    val (r, b) = cut(at.x + of.width < sheet.width) to cut(at.y + of.height < sheet.height)
+    drawImage(sheet, IntOffset(at.x + l, at.y + t), IntSize(of.width - l - r, of.height - t - b), toAt, to, colorFilter = light, filterQuality = if (sharp) FilterQuality.None else FilterQuality.Low)
 }
 
 /** An achievement without a picture: a square in a square. */
@@ -232,6 +242,20 @@ fun Cover(picture: ImageBitmap?, name: String, note: String, on: Boolean, press:
         // The word may be a little wider than a narrow cover: there is a gap on both sides.
         CoverNote(note, maxOf(wide, if (most == Float.MAX_VALUE) 0f else most + 12), if (on) look.skin.colours.ink else look.skin.colours.dim)
     }
+}
+
+/** The same cover, small, in front of a line that says the name itself. A game with neither a cover nor a look has an empty frame. */
+@Composable
+fun SmallCover(picture: ImageBitmap?, scene: CoverScene?, modifier: Modifier = Modifier) {
+    val made = scene.takeIf { picture == null }
+    val back = rememberArtBitmap(made?.back, 256); val figure = rememberArtBitmap(made?.figure, 160); val logo = rememberArtBitmap(made?.logo, 160)
+    Box(modifier.size(if (picture != null) 54.dp else 49.dp, 66.dp).drawBehind {
+        when {
+            picture != null -> whole(picture, fitted(picture, size.toRect()))
+            made != null -> scene(made, back, figure, logo, null)
+            else -> { drawRect(House.shadeMiddle); drawRect(House.panelLine, style = Stroke(density)) }
+        }
+    })
 }
 
 /** The word below a cover. It is never cut: where a game's letters are too wide for it, they get narrower. */

@@ -3,11 +3,8 @@
 package com.paradox.launcher.places
 
 import android.os.SystemClock
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +19,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -49,6 +47,8 @@ interface UpdateWork {
     fun start(ids: List<String>)
     fun pause()
     fun cover(n: News): String?
+    /** What stands for the cover of a game that has none, the same as on the page with all games. */
+    fun scene(n: News): CoverScene? = null
     /** What the game shows over its news. */
     fun banner(n: News): Banner
     /** The player has all of this in front of them: the window doesn't open by itself again for it. */
@@ -95,6 +95,7 @@ enum class UpdateStep { CLOSE, PAUSE, WAIT, START }
 class UpdateWindow(private val around: Around, private val work: UpdateWork, first: String? = null, private val unasked: Boolean = false) : Place {
     override val name get() = "news"
     override val full get() = false
+    override val look get() = around.look()
     /** What was there when it opened stays, also when it is done. */
     private var all = work.things
     private val things: List<News>
@@ -104,7 +105,9 @@ class UpdateWindow(private val around: Around, private val work: UpdateWork, fir
 
     /** 0 and up: a thing. Below that the two buttons, and the text on the right. */
     private var spot by mutableIntStateOf(MAIN)
-    val at: Int get() = if (spot == LATER && step == UpdateStep.CLOSE) MAIN else spot
+    /** There is no room for a second button. "Later" stands at the lower right of the screen anyway. */
+    private var alone by mutableStateOf(false)
+    val at: Int get() = if (spot == LATER && (alone || step == UpdateStep.CLOSE)) MAIN else spot
     private var from = MAIN
     private var since = 0L
     private var shown by mutableStateOf((all.firstOrNull { it.id == first } ?: all.firstOrNull())?.id)
@@ -122,16 +125,17 @@ class UpdateWindow(private val around: Around, private val work: UpdateWork, fir
         }
     }
 
-    internal fun words(): String = when (step) {
-        UpdateStep.CLOSE -> "Close"
-        UpdateStep.WAIT -> "Installing"
-        UpdateStep.PAUSE -> "Pause"
+    /** What the big button does, and beside it how much has to come for that. */
+    internal fun words(): Pair<String, String> = when (step) {
+        UpdateStep.CLOSE -> "Close" to ""
+        UpdateStep.WAIT -> "Installing" to ""
+        UpdateStep.PAUSE -> "Pause" to ""
         UpdateStep.START -> {
             val u = work.state
             val open = left
             val size = HomePages.size(open.filterNot { it.launcher && u.launcherReady }.sumOf { it.bytes })
-            if (open.all { it.launcher && u.launcherReady }) "Install" else if (open.any { it.id in u.resumable }) "Continue"
-            else if (open.size > 1) "Update all, $size" else if (open[0].fresh) "Download, $size" else "Update, $size"
+            if (open.all { it.launcher && u.launcherReady }) "Install" to "" else if (open.any { it.id in u.resumable }) "Continue" to ""
+            else (if (open.size > 1) "Update all" else if (open[0].fresh) "Download" else "Update") to size
         }
     }
 
@@ -160,10 +164,10 @@ class UpdateWindow(private val around: Around, private val work: UpdateWork, fir
         val feel = around.feel
         fun to(i: Int?) { if (i != null) { choose(i); feel.move() } else if (!again) feel.wall() }
         when (act) {
-            Act.UP -> if (reading) reader.push(-1) else to((if (at < 0) things.lastIndex else at - 1).takeIf { it >= 0 })
+            Act.UP -> if (reading) reader.push(-1) else if (at == LATER) { read(); feel.move() } else to((if (at < 0) things.lastIndex else at - 1).takeIf { it >= 0 })
             Act.DOWN -> if (reading) reader.push(1) else to(if (at < 0) null else if (at < things.lastIndex) at + 1 else MAIN)
             Act.LEFT -> to(if (reading) from else if (at == LATER) MAIN else null)
-            Act.RIGHT -> if (reading) { if (!again) feel.wall() } else if (at == MAIN && step != UpdateStep.CLOSE) to(LATER) else { read(); feel.move() }
+            Act.RIGHT -> if (reading) { if (!again) feel.wall() } else if (at == MAIN && !alone && step != UpdateStep.CLOSE) to(LATER) else { read(); feel.move() }
             Act.FAR_UP, Act.FAR_DOWN -> reader.push(if (act == Act.FAR_UP) -4 else 4)
             Act.YES -> if (!again && !reading && !(unasked && SystemClock.uptimeMillis() - since < GUARD)) { down = true; if (at >= 0) { read(); feel.move() } else tap(at) }
             else -> return false
@@ -182,28 +186,29 @@ class UpdateWindow(private val around: Around, private val work: UpdateWork, fir
     override fun Draw() {
         val units = LocalUnits.current
         val small = units.narrow
-        val done = step == UpdateStep.CLOSE
+        SideEffect { alone = small }
         Dark(0.66f, around.back) {
             Panel(PanelKind.WINDOW, Modifier.align(Alignment.TopCenter).padding(top = (units.high * 0.2f - 104).coerceAtLeast(16f).dp, bottom = 96.dp).width(minOf(1152, units.wide - 128).dp).fillMaxHeight()
                 .pointerInput(Unit) { detectTapGestures { } }, 28, 28) {
-                Row(Modifier.fillMaxSize(), Arrangement.spacedBy(if (small) 20.dp else 28.dp)) {
-                    Column(Modifier.width(if (small) 420.dp else 468.dp).fillMaxHeight(), Arrangement.spacedBy(16.dp)) {
+                val gap = Arrangement.spacedBy(if (small) 20.dp else 28.dp)
+                val side = if (small) 420.dp else 468.dp
+                Row(Modifier.fillMaxWidth().weight(1f), gap) {
+                    Column(Modifier.width(side).fillMaxHeight(), Arrangement.spacedBy(16.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Words(title(), letter = Letter.HEAD)
                             Words("Your games, saves and settings stay as they are." + if (left.any { it.launcher }) " Paradox closes at the end: open it again." else "", ink = LocalSkin.current.skin.colours.dim)
                         }
                         CompositionLocalProvider(LocalInWindow provides true) {
-                            // Nothing sticks out of a line in this look, so nothing has to be drawn beside the list.
-                            Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { things.forEachIndexed { i, n -> key(n.id) { Thing(n, i) } } }
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            BigButton(words(), at == MAIN, { tap(MAIN) }, Modifier.weight(1f), down = down && at == MAIN, high = 76)
-                            if (!done) BigButton(if (step == UpdateStep.START) "Later" else "Hide", at == LATER, { tap(LATER) }, Modifier.width(140.dp), down = down && at == LATER, high = 76)
+                            Rolling(Modifier.weight(1f)) { Rows { things.forEachIndexed { i, n -> key(n.id) { Thing(n, i) } } } }
                         }
                     }
                     Text(Modifier.weight(1f).fillMaxHeight())
+                }
+                // One under each half. A game's buttons are made for this width: in half of it their ends would meet and their words break.
+                val (says, size) = words()
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp), if (small) Arrangement.Center else gap) {
+                    BigButton(says, at == MAIN, { tap(MAIN) }, Modifier.width(side), note = size, down = down && at == MAIN)
+                    if (!small && step != UpdateStep.CLOSE) BigButton(if (step == UpdateStep.START) "Later" else "Hide", at == LATER, { tap(LATER) }, Modifier.widthIn(max = side), down = down && at == LATER)
                 }
             }
         }
@@ -213,10 +218,12 @@ class UpdateWindow(private val around: Around, private val work: UpdateWork, fir
     private fun Thing(n: News, i: Int) {
         val how = Standing.of(n, work.state, open(n))
         val on = at == i
+        val row = LocalSkin.current.skin.row
+        // Our own mark is light on a dark line, and dark on a light one, as the words on it are.
+        val ink = (if (on) row.on.ink else null) ?: row.plain?.ink ?: LocalSkin.current.skin.colours.ink
         RowLine(n.title, on, { tap(i) }, Modifier.inSight(on).heightIn(min = 86.dp), value = how.value, second = how.words, part = how.part, down = down && on, before = {
             Box(Modifier.size(54.dp, 66.dp), Alignment.Center) {
-                val cover = rememberArtBitmap(work.cover(n), 192)
-                if (n.launcher) Mark(44, tones = if (on) ParadoxMark.shade else ParadoxMark.light) else if (cover != null) Box(Modifier.fillMaxSize().drawBehind { whole(cover, fitted(cover, size.toRect())) }) else Box(Modifier.size(46.dp, 64.dp).background(House.shadeMiddle).border(1.dp, House.panelLine))
+                if (n.launcher) Mark(44, tones = if (ink.luminance() < 0.5f) ParadoxMark.shade else ParadoxMark.light) else SmallCover(rememberArtBitmap(work.cover(n), 192), work.scene(n))
             }
         })
     }

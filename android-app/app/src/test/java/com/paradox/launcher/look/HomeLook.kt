@@ -15,6 +15,7 @@ import com.paradox.launcher.feel.Tick
 import com.paradox.launcher.home.CornerInfo
 import com.paradox.launcher.home.HomeArt
 import com.paradox.launcher.home.HomeDo
+import com.paradox.launcher.home.HomeLine
 import com.paradox.launcher.home.HomePage
 import com.paradox.launcher.home.HomePages
 import com.paradox.launcher.home.HomePlace
@@ -224,6 +225,17 @@ class HomeLook : HomeLookBase() {
 
             shown.tap(units.wide - 64f - 20, 58f); shown.tap(units.wide - 64f - 20, units.high - 40f)
             assertEquals("the word Options", listOf("options cover"), work.asked)
+        }
+    }
+
+    /** The page beside this one is ready and can't be seen. Its words lie elsewhere when it can't be played: a finger on Options opened All games (2026-12-31). */
+    @Test fun thePageBesideItTakesNoTap() {
+        val pages = HomePages.of(state).mapIndexed { i, p -> if (i == 0) p else p.copy(why = HomeLine("It can't start.")) }
+        for (screen in listOf(Screen.PHONE, Screen.SQUARE)) {
+            val home = home(pages, turned = true); val units = screen.units; val shown = show(home, screen); work.asked.clear()
+            assertTrue("the one in front has the word, the next one hasn't", home.page!!.ready && !home.pages[1].ready)
+            shown.tap(units.wide - 64f - 20, units.high - 40f)
+            assertEquals("the word Options on ${screen.name}", listOf("options lighthouse"), work.asked)
         }
     }
 

@@ -54,6 +54,29 @@ object UpdateNews {
         return if (at > 0) all.take(at) else listOf(all.first())
     }
 
+    /** The games list knows [installed], and something newer came after it. */
+    fun isOlder(e: CatalogEntry, installed: String): Boolean = installed.isNotBlank() && releases(e).indexOfFirst { it.build == installed.take(16) } > 0
+
+    /**
+     * This device has something newer than the games list, which happens while a version is tried before it goes out. The list doesn't know that
+     * build, and its number is higher. A build that the list knows is never ahead, so a version that was taken back is replaced like any other.
+     */
+    fun isAhead(e: CatalogEntry, build: String, version: String): Boolean =
+        build.isNotBlank() && releases(e).none { it.build == build.take(16) } && higher(version, e.version)
+
+    /** "1.10" is higher than "1.9", and "1.37.0-android.18" than "1.37.0-android.17". */
+    private fun higher(one: String, other: String): Boolean {
+        val a = numbers(one)
+        val b = numbers(other)
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val by = (a.getOrNull(i) ?: 0L).compareTo(b.getOrNull(i) ?: 0L)
+            if (by != 0) return by > 0
+        }
+        return false
+    }
+
+    private fun numbers(version: String): List<Long> = Regex("[0-9]{1,9}").findAll(version).map { it.value.toLong() }.toList()
+
     /** Which offers these are: the window opens by itself once for each. */
     fun key(news: List<News>): String = news.map { it.id + ":" + it.missed.first().build }.sorted().joinToString(",")
 

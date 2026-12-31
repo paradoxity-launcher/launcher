@@ -991,9 +991,10 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
         if (!entryRunning) unmountPort()
         play.close()
         super.onDestroy()
-        // Always retire the isolated :port_runner process on explicit exit after a session so
-        // the next launch (especially JVM/runtime ports) always begins in a fresh process.
-        if (exitRequested && (entryRunning || launchAttempted)) {
+        // A session is over, whether the player left or the game ended by itself: its process goes with it. The next start gets a fresh one
+        // (games keep things in memory that don't survive a second start), and the launcher sees that nothing runs any more: only then it says
+        // why a game closed before its first picture, takes the saves and goes on with what waited for the game.
+        if (launchAttempted && (exitRequested || isFinishing)) {
             android.os.Process.killProcess(android.os.Process.myPid())
         }
     }
@@ -1025,16 +1026,7 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
     }
 
     private fun startPort(execDir: File, entryLib: String, entrySymbol: String) {
-        val entry = runCatching {
-            val root = execDir.canonicalFile.toPath()
-            require(entryLib.startsWith("lib/arm64-v8a/") && entryLib.endsWith(".so"))
-            require(entryLib.split('/').none { it.isEmpty() || it == "." || it == ".." })
-            require('\\' !in entryLib && '\u0000' !in entryLib)
-            require(entrySymbol.isNotBlank() && '\u0000' !in entrySymbol)
-            File(execDir, entryLib).canonicalFile.also {
-                require(it.toPath().startsWith(root) && it.isFile)
-            }
-        }.getOrElse {
+        val entry = runCatching { entryFile(execDir, entryLib, entrySymbol) }.getOrElse {
             fail("missing file: $entryLib")
             return
         }

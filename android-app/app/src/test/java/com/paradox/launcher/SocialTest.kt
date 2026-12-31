@@ -2,6 +2,7 @@
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
 package com.paradox.launcher
 
+import com.paradox.launcher.account.NameAnswer
 import android.view.KeyEvent
 import com.paradox.launcher.account.AccountButton
 import com.paradox.launcher.account.AccountFlow
@@ -112,6 +113,13 @@ class SocialTest {
         override fun saveFile(id: ParadoxId, done: (Boolean) -> Unit) { if (saveWorks) saved += id; done(saveWorks) }
         override fun openFile(done: (String?) -> Unit) = done(file)
         override fun ready(id: ParadoxId): Boolean { if (room) done = id; return room }
+        /** What the network says. Null: it hasn't answered yet, and [later] answers. */
+        var says: NameAnswer? = NameAnswer.FREE
+        val later = ArrayList<(NameAnswer) -> Unit>()
+        override fun free(name: String, done: (NameAnswer) -> Unit) { says?.let(done) ?: run { later += done } }
+        /** What the network says when the account is to be called differently. */
+        var moves = NameAnswer.FREE; val moved = ArrayList<String>()
+        override fun rename(to: ParadoxId, done: (NameAnswer) -> Unit) { moved += to.name; done(moves) }
     }
 
     @Test fun noAccountWithoutTheSavedFileAndTheTick() {
@@ -134,11 +142,28 @@ class SocialTest {
 
     /** The server's own list, `names.rs`. A name it turns away must not get as far as a saved file. */
     @Test fun aNameThatIsKeptBackIsSaidAtOnce() {
-        for (n in listOf("Paradox", "P4RADOX", "para_dox", "Paradox_Team", "parradox", "4dmin", "M0d", "he1p")) { assertNull(n, NameRules.problem(n)); assertTrue(n, NameRules.taking(n)!!.startsWith("That name is kept back")) }
+        for (n in listOf("Paradox", "P4RADOX", "para_dox", "Paradox_Team", "parradox", "4dmin", "M0d", "he1p", "TheParadox", "Mika_Official", "mikaofficial", "admin_mika", "Mika_Mod", "real_staff")) { assertNull(n, NameRules.problem(n)); assertTrue(n, NameRules.taking(n)!!.startsWith("That name is kept back")) }
         for (n in listOf("mika", "Nova", "modest", "the_last_keeper", "supporter", "pablo")) assertNull(n, NameRules.taking(n))
         val asked = ArrayList<TextRequest>(); val f = AccountFlow(object : AccountHost by Host() { override fun type(request: TextRequest, result: (String?) -> Unit) { asked += request } })
         f.press(AccountButton.NAME); assertNotNull("the keyboard says it", asked.single().check("paradox"))
         assertNull("a friend may have one", NameRules.problem("paradox"))
+    }
+
+    /**: "people cant impose as other people make sure of it.. u could tell them of whats not available if it matches one in the server". */
+    @Test fun aNameSomebodyHasIsSaidBeforeAFileIsSaved() {
+        val host = Host(); val f = AccountFlow(host); val chosen = ArrayList<AccountButton>(); f.next = { chosen += it }
+        host.typed = "mika"
+        for ((a, words) in listOf(NameAnswer.TAKEN to AccountFlow.TAKEN, NameAnswer.KEPT to AccountFlow.KEPT, NameAnswer.REFUSED to AccountFlow.REFUSED)) {
+            host.says = a; f.press(AccountButton.NAME)
+            assertEquals(words, f.state.problem); assertEquals("another name is all there is", AccountButton.NAME, chosen.last()); assertFalse(AccountButton.CONTINUE in f.state.buttons)
+            f.press(AccountButton.CONTINUE); assertEquals(AccountStep.NAME, f.state.step)
+        }
+        // While it is being looked up there is no way on, and an answer about the name before is too late.
+        host.says = null; f.press(AccountButton.NAME); assertTrue(f.state.looks); assertFalse(AccountButton.CONTINUE in f.state.buttons)
+        host.typed = "luna"; f.press(AccountButton.NAME); host.later[0](NameAnswer.FREE); assertTrue("that was for mika", f.state.looks)
+        host.later[1](NameAnswer.FREE); assertEquals(NameAnswer.FREE to false, f.state.answer to f.state.looks); assertEquals(AccountButton.CONTINUE, chosen.last())
+        // Without a network nobody is held up.
+        host.says = NameAnswer.UNKNOWN; host.typed = "nova"; f.press(AccountButton.NAME); f.press(AccountButton.CONTINUE); assertEquals(AccountStep.SAVE, f.state.step)
     }
 
     /** "There is no connection" isn't the reason when the network turned the player away. */
@@ -160,9 +185,22 @@ class SocialTest {
 
     @Test fun anotherNameForTheSameAccount() {
         val host = Host(); val mine = ParadoxId.create("mika"); val f = AccountFlow(host, mine)
-        assertEquals("mika" to listOf(AccountButton.NAME, AccountButton.CONTINUE), f.state.name to f.state.buttons)
+        assertEquals("the network refused that one, so there is no way on with it", "mika" to listOf(AccountButton.NAME), f.state.name to f.state.buttons)
         host.typed = "luna"; f.press(AccountButton.NAME); for (b in listOf(AccountButton.CONTINUE, AccountButton.SAVE_FILE, AccountButton.TICK, AccountButton.CONTINUE)) f.press(b)
         assertEquals("the key stays", "luna" to mine.publicKey, host.done!!.name to host.done!!.publicKey); assertEquals("they wanted to play with somebody", listOf(AccountButton.DONE, AccountButton.FRIEND), f.state.buttons)
+        assertEquals("the network moved it once, friends and all", listOf("luna"), host.moved)
+    }
+
+    /** There is no new file before the network agreed: with one of its own making a player would stand there without their friends. */
+    @Test fun aNewNameNeedsTheNetwork() {
+        val host = Host(); val mine = ParadoxId.create("mika"); val f = AccountFlow(host, mine); host.typed = "luna"
+        for ((a, words) in listOf(NameAnswer.UNKNOWN to AccountFlow.OFFLINE, NameAnswer.LATER to AccountFlow.OFTEN, NameAnswer.TAKEN to AccountFlow.TAKEN, NameAnswer.KEPT to AccountFlow.KEPT)) {
+            host.moves = a; f.press(AccountButton.NAME); f.press(AccountButton.CONTINUE)
+            assertEquals(words, f.state.problem); assertEquals(AccountStep.NAME, f.state.step); assertNull("still who they were", host.done)
+        }
+        host.moves = NameAnswer.FREE; f.press(AccountButton.NAME); f.press(AccountButton.CONTINUE); assertEquals(AccountStep.SAVE, f.state.step)
+        // Back, and on with the same name: it doesn't move twice.
+        val n = host.moved.size; f.back(); f.press(AccountButton.CONTINUE); assertEquals(AccountStep.SAVE to n, f.state.step to host.moved.size)
     }
 
     @Test fun comingBackWithAFile() {

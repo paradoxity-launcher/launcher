@@ -29,8 +29,8 @@ android {
         minSdk = 28
         targetSdk = 34
         // The properties are for update rehearsals (the kit's docs/UPDATES.md); releases change the numbers here.
-        versionCode = (findProperty("paradox.version.code") as String?)?.toInt() ?: 10
-        versionName = (findProperty("paradox.version.name") as String?) ?: "0.3.1"
+        versionCode = (findProperty("paradox.version.code") as String?)?.toInt() ?: 11
+        versionName = (findProperty("paradox.version.name") as String?) ?: "0.3.2"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

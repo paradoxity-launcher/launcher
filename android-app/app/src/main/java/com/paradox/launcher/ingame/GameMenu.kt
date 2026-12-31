@@ -309,6 +309,7 @@ class GameMenu(
 
 
     private val seating = object : SeatWork {
+        override val id get() = game.id
         override val players get() = game.multiplayer?.label.orEmpty()
         /** Whoever plays along from another device has a seat of their own, also where this one has only one. */
         override val seats by derivedStateOf { this@GameMenu.players.let { p -> p.shown; tick; SeatCards.of(p, me(), maxOf(p.seats, if (host.with.isEmpty()) 1 else 2)) } }
@@ -324,6 +325,7 @@ class GameMenu(
         override fun add() = multiplayer.addFriend()
         /** An account or a new name is made in the launcher. */
         override fun solve(what: NetTrouble) = Unit
+        override fun looks(by: Int) = multiplayer.looks(by)
     }
 
     /** The page with the seats is in front, so Start on another controller takes one. */

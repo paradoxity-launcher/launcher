@@ -4,6 +4,7 @@
 
     python tools/licences.py            collect them anew (after a library came, went or changed)
     python tools/licences.py --check    say whether the lists still fit. Ends with 1 when they don't
+    python tools/licences.py --port FOLDER NOTICES.txt    the same for a port written in Rust: FOLDER has its Cargo.toml, the file goes onto its page
 
 Writes the list and the texts into the app (assets/licenses, shown under Settings > About), one text for the PC tools
 (paradox/paradox-cli/src/licences.txt) and THIRD_PARTY.md for the public projects. Needs cargo, and Gradle with the app's libraries loaded once.
@@ -45,12 +46,12 @@ def run(*what, cwd=ROOT):
     return r.stdout
 
 
-def crates(package, target):
+def crates(package, target, cwd=RUST):
     """name and version of everything Rust puts into [package], macros and build scripts left out: they only run while it is built."""
     out = set()
-    for l in run(CARGO, 'tree', '--offline', '--locked', '-p', package, '--target', target, '-e', 'normal,no-proc-macro', '--prefix', 'none', '--format', '{p}', cwd=RUST).splitlines():
+    for l in run(CARGO, 'tree', '--offline', '--locked', '-p', package, '--target', target, '-e', 'normal,no-proc-macro', '--prefix', 'none', '--format', '{p}', cwd=cwd).splitlines():
         m = re.match(r'(\S+) v(\S+)', l)
-        if m and not m.group(1).startswith(('paradox', 'gpack')):
+        if m and m.group(1) != package and not m.group(1).startswith(('paradox', 'gpack')):
             out.add(m.groups())
     return sorted(out)
 
@@ -155,8 +156,8 @@ def makers(p, folder):
     return by or (home.group(1) if home else '')
 
 
-def rust(packages, texts):
-    known = {(p['name'], p['version']): p for t in (PHONE, PC) for p in json.loads(run(CARGO, 'metadata', '--offline', '--locked', '--format-version', '1', '--filter-platform', t, cwd=RUST))['packages']}
+def rust(packages, texts, cwd=RUST):
+    known = {(p['name'], p['version']): p for t in (PHONE, PC) for p in json.loads(run(CARGO, 'metadata', '--offline', '--locked', '--format-version', '1', '--filter-platform', t, cwd=cwd))['packages']}
     out = []
     for n, v in packages:
         p = known[(n, v)]; by = makers(p, os.path.dirname(p['manifest_path'])); kinds = chosen(p['license'])
@@ -212,7 +213,19 @@ def everything():
     return out
 
 
+def port(folder, out):
+    """What is inside a port that isn't one of these projects. Whoever gets its file has to find the texts beside it."""
+    name = next(p['name'] for p in json.loads(run(CARGO, 'metadata', '--offline', '--locked', '--no-deps', '--format-version', '1', cwd=folder))['packages'])
+    texts = Texts(); inside = sorted(rust(crates(name, PHONE, folder), texts, folder), key=lambda t: t['name'].lower())
+    whole = 'The open libraries inside the program of this port, and their licences.\n\n' + '\n'.join(f'{t["name"]} {t["version"]}, {t["by"] or "not named"}: {t["license"]}, {t["link"]}' for t in inside)
+    whole += f'\n\n\n==== Apache-2.0\n\n{texts.apache}' + ''.join(f'\n\n==== {n[:-4]}\n\n{t}' for n, t in sorted(texts.files.items()))
+    io.open(out, 'w', encoding='utf8', newline='\n').write(whole)
+    print(f'{len(inside)} libraries, {len(whole) >> 10} KB: {out}')
+
+
 def main():
+    if '--port' in sys.argv:
+        return port(*sys.argv[sys.argv.index('--port') + 1:][:2])
     check, bad = '--check' in sys.argv, []
     new = everything()
     kept = {os.path.join(OUT, t['text']) for t in OURS}

@@ -219,7 +219,9 @@ class OverLook : PagesLookBase() {
         net.state.value = net.state.value.copy(invites = emptyList()); shown.play(400)
         over.said = Said("The controller is gone", "Connect it again to go on.")
         wrong += look("over_said")
-        over.said = null; over.online = OnlineView(with = "mika", line = "@mika is in a menu"); shown.play(300)
+        over.said = null; over.online = OnlineView(with = "mika", line = "@mika is choosing", later = true); shown.play(1_500)
+        assertFalse("most hosts go on at once", shown.said("@mika is choosing")); shown.play(3_000); assertTrue(shown.said("@mika is choosing"))
+        over.online = OnlineView(with = "mika", line = "@mika is in a menu"); shown.play(300)
         wrong += look("over_line")
         wrong
     }

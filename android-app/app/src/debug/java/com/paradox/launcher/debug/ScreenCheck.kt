@@ -81,7 +81,8 @@ class ScreenCheck(private val view: View, private val unit: Float, private val t
             if (both.width > 3 * unit && both.height > 7 * unit) add("on each other: \"${a.words}\" and \"${b.words}\"")
         }
         if (tap > 0) for (b in buttons) if (!b.scrolls && min(b.box.width, b.box.height) < (tap * (if (b.small) 0.7f else 1f) - 1) * unit) add("too small for a finger: \"${b.words}\" ${say(b.box)}")
-        if (picture != null) for (t in seen) contrast(t, picture)?.let { if (it < 4.5) add("hard to read, %.1f to 1: \"%s\"".format(java.util.Locale.US, it, t.words)) }
+        // Half a line at the edge of a list can't be measured, and is read after scrolling.
+        if (picture != null) for (t in seen) if (!t.scrolls || shown(t).height > 0.9f * t.whole.height) contrast(t, picture)?.let { if (it < 4.5) add("hard to read, %.1f to 1: \"%s\"".format(java.util.Locale.US, it, t.words)) }
     }
 
     /** Without what its list hides. */

@@ -7,6 +7,7 @@ import com.paradox.launcher.model.ButtonGlyphStyle
 import com.paradox.launcher.model.GameEntry
 import com.paradox.launcher.model.GpackProfileKind
 import com.paradox.launcher.runner.GameButtons
+import com.paradox.launcher.update.AutoUpdate
 import com.paradox.launcher.update.Behind
 import com.paradox.launcher.update.CatalogEntry
 import com.paradox.launcher.update.FeedClient
@@ -47,6 +48,37 @@ class UpdateNewsTest {
         assertEquals(listOf("3"), versions(UpdateNews.missed(entry("g", history = history), "")))
         val old = UpdateNews.missed(entry("g"), "aaaaaaaaaaaaaaaa").single()
         assertEquals("newest", old.notes)
+    }
+
+    /** "1.2 to 1.1" stood there as an update while a version was tried before it went out (seen on 2026-12-31). */
+    @Test fun anUpdateNeverLeadsBack() {
+        fun offered(build: String, version: String, now: String = "3", of: String = history): Boolean {
+            val list = FeedClient.parseCatalog(JSONObject("""{"format":1,"serial":3,"games":[{"id":"g","kind":"game","title":"T","version":"$now","build":"cccccccccccccccccccc","size":100,"sha256":"00",
+                "pack":"a","index":"b","index_size":1,"index_sha256":"00","notes":"newest"$of}]}"""))
+            return UpdatesState.offers(list, listOf(game("g").copy(archivePath = "g.paradox", build = build, version = version))).isNotEmpty()
+        }
+        assertFalse("the newest is here", offered("cccccccccccccccccccc", "3")); assertTrue("an older one that the list knows", offered("bbbbbbbbbbbbbbbbffff", "2"))
+        assertFalse("tried before it is out", offered("ffffffffffffffffffff", "4")); assertFalse(offered("ffffffffffffffffffff", "3.0.1"))
+        assertTrue("older than everything in the list", offered("ffffffffffffffffffff", "0.9")); assertTrue("the same number, built anew", offered("ffffffffffffffffffff", "3"))
+        assertTrue("a version that was taken back is replaced, whatever its number", offered("bbbbbbbbbbbbbbbbffff", "4"))
+        assertFalse(offered("ffffffffffffffffffff", "1.37.0-android.18", now = "1.37.0-android.17", of = "")); assertTrue(offered("ffffffffffffffffffff", "1.9", now = "1.10", of = ""))
+        assertTrue("without a number nobody can say", offered("ffffffffffffffffffff", "new"))
+    }
+
+    /** Small updates of installed games come by themselves, and nothing a player would have to think about. */
+    @Test fun whatLoadsByItself() {
+        val e = entry("g", history = history)
+        val mine = game("g").copy(archivePath = "g.paradox", build = "bbbbbbbbbbbbbbbbffff")
+        fun of(installed: GameEntry?, bytes: Long = 40, e2: CatalogEntry = e, stopped: Set<String> = emptySet(), troubles: Map<String, String> = emptyMap()) =
+            AutoUpdate.of(UpdatesState(available = listOf(GameUpdate(e2, installed, bytes)), troubles = troubles), stopped)
+        assertEquals(listOf("g"), of(mine)); assertEquals(listOf("g"), of(mine.copy(build = "aaaaaaaaaaaaaaaaffff")))
+        assertEquals("a game nobody has yet", emptyList<String>(), of(null))
+        assertEquals("a build the list doesn't know may be newer than it", emptyList<String>(), of(mine.copy(build = "ffffffffffffffff")))
+        assertEquals("a list without a history knows no older one", emptyList<String>(), of(mine, e2 = entry("g")))
+        assertEquals("a changed copy is never replaced behind somebody's back", emptyList<String>(), of(mine.copy(refusal = "it was changed")))
+        assertEquals(emptyList<String>(), of(mine, bytes = AutoUpdate.MOST + 1)); assertEquals(emptyList<String>(), of(mine, troubles = mapOf("g" to "No room.")))
+        val mark = AutoUpdate.mark(GameUpdate(e, mine, 40))
+        assertEquals("paused by hand: this one waits, the next version doesn't", listOf(emptyList(), listOf("g")), listOf(of(mine, stopped = setOf(mark)), of(mine, stopped = setOf("g dddddddddddddddd"))))
     }
 
     @Test fun theLauncherGoesByItsVersionAndIsNeverOfferedWithAForeignKey() {

@@ -9,7 +9,7 @@ class StartProblem(val text: String, val details: String) {
         fun of(status: String): StartProblem {
             val s = status.removePrefix("ERROR:").trim()
             val text = when {
-                "disc data" in s -> "Its disc data was changed after it was read. Remove it in Settings, Advanced, then add your disc again."
+                "disc data" in s -> "Its data was changed after it was read. Remove it in Settings, Advanced, then add your disc or your copy again."
                 s.startsWith("Not started:") -> s.removePrefix("Not started:").trim().replaceFirstChar { it.uppercase() }.let { if (it.endsWith(".")) it else "$it." }
                 "still mounted" in s -> "Another game is still closing. Wait a moment and start it again."
                 "save directory" in s -> "There is no room for its saves. Free some storage and start it again."

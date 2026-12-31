@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import com.paradox.launcher.LauncherEvent
 import com.paradox.launcher.ParadoxViewModel
 import com.paradox.launcher.account.AccountFlow
+import com.paradox.launcher.account.NameAnswer
+import com.paradox.launcher.BuildConfig
 import com.paradox.launcher.account.AccountHost
 import com.paradox.launcher.account.Mark
 import com.paradox.launcher.account.MeStore
@@ -42,7 +44,7 @@ class LauncherPeople(private val vm: ParadoxViewModel, private val context: Cont
     /** Goes only where the signed catalog says. Without an address in it, nothing is ever connected. */
     private val network = ParadoxNetwork(scope, { prefs.getString(WORK, null) }, { prefs.edit().putString(WORK, it).apply() }, ::names, { from, text ->
         scope.launch { hails.say(Hailed(from, title = "@$from", text = text)) }
-    })
+    }, called = { name -> scope.launch { called(name) } })
     private val hidden = MutableStateFlow(prefs.getBoolean(HIDDEN, false))
     /** The same as [hidden], for what is drawn. */
     var hides by mutableStateOf(hidden.value); private set
@@ -125,6 +127,13 @@ class LauncherPeople(private val vm: ParadoxViewModel, private val context: Cont
 
     fun solve(what: NetTrouble) = when (what) {
         NetTrouble.NO_ACCOUNT -> vm.shell.account()
+        // The owner doesn't need another one: it only has to be given.
+        NetTrouble.NAME_KEPT -> if (!BuildConfig.OWN) vm.shell.account(rename = true) else vm.sheets.open {
+            if (social.trouble != NetTrouble.NAME_KEPT || social.open) null else Sheet("@$name waits for you", FriendCards.given(name, social.code), listOf(
+                SheetRow("ok", "All right", "This page looks again by itself.") {},
+                SheetRow("name", "Take another name", "Your account and your saves stay.") { vm.shell.account(rename = true) }
+            ))
+        }
         NetTrouble.UPDATE_FIRST -> updater(Behind(null, ""))()
         in NAMES -> vm.shell.account(rename = true)
         else -> Unit
@@ -166,11 +175,13 @@ class LauncherPeople(private val vm: ParadoxViewModel, private val context: Cont
 
     fun idFile(): Sheet? {
         val id = me.id ?: return null
-        return Sheet("My ID file", "Whoever has ${id.fileName} is you. Never send it to anyone.", listOfNotNull(
-            SheetRow("name", "Choose another name", "Your account stays. You get a new file.") { vm.shell.account(rename = true) }.takeIf { social.trouble in NAMES && !social.open },
+        // Whoever keeps names back can give one to this key.
+        val code = if (social.trouble == NetTrouble.NAME_KEPT && !social.open && social.code.isNotEmpty()) " Its code: ${social.code}." else ""
+        return Sheet("My ID file", "Whoever has ${id.fileName} is you. Never send it to anyone.$code", listOfNotNull(
+            SheetRow("name", "Choose another name", "Your account, friends and saves stay.") { vm.shell.account(rename = true) }.takeIf { social.trouble in NAMES && !social.open },
             SheetRow("save", "Save another copy", "On a second device, or a stick.") { saveFile(id) { ok -> vm.showBanner(if (ok) "Saved." else "The file was not saved.") } },
             SheetRow("out", "Sign out on this device", "Without your saved file you can't come back.", danger = true, sure = "Press again to sign out") { me.signOut(); changed() },
-            SheetRow("forget", "Delete my account", "Everything ParadoxNet knows about you.", danger = true, sure = "Press again to delete it for good") {
+            SheetRow("forget", "Delete my account", "Your name, your friends and your saves in the cloud.", danger = true, sure = "Press again to delete it for good") {
                 scope.launch { if (network.forget()) { me.signOut(); changed(); vm.showBanner("Your account is deleted.") } else vm.showBanner(ParadoxNetwork.sentence("", "")) }
             }.takeIf { social.open }
         ))
@@ -184,6 +195,7 @@ class LauncherPeople(private val vm: ParadoxViewModel, private val context: Cont
 
     /** The way to the player's saves. Null: there is no connection right now. */
     suspend fun shelf() = network.shelf()
+    fun looks(by: Int) = network.looks(by)
 
     // ---- Account -------------------------------------------------------------------------------
 
@@ -238,6 +250,35 @@ class LauncherPeople(private val vm: ParadoxViewModel, private val context: Cont
     private fun removeEmpty(uri: Uri) { runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) } }
 
     override fun ready(id: ParadoxId): Boolean = me.use(id).also { if (it) changed() }
+
+    override fun free(name: String, done: (NameAnswer) -> Unit) {
+        val to = vm.uiState.value.updates.catalog?.network ?: return done(NameAnswer.UNKNOWN)
+        scope.launch { network.free(to, name).let { done(if (it == NameAnswer.KEPT && BuildConfig.OWN && !social.open) NameAnswer.WAITS else it) } }
+    }
+
+    override fun rename(to: ParadoxId, done: (NameAnswer) -> Unit) {
+        // Under the name they have now the network never let them in: there is nothing yet that could move.
+        if (!social.open) return done(if (social.trouble in NAMES) NameAnswer.FREE else NameAnswer.UNKNOWN)
+        scope.launch {
+            val a = network.rename(to.name)
+            // From now on this is who they are, also when they leave before the new file is saved: the old one opens the account as well.
+            done(if (a == NameAnswer.FREE && !ready(to)) NameAnswer.UNKNOWN else a)
+        }
+    }
+
+    /** The account got another name on another device. The file here is from before that, and still the right one. */
+    private fun called(name: String) {
+        val id = me.id ?: return
+        if (id.name != name && ready(id.renamed(name))) vm.showBanner("You are @$name now, as on your other device.")
+    }
+
+    /** What is wrong with the name they have, for the page on which they choose another one. */
+    fun renamesBecause(): String = if (social.open) "" else when (social.trouble) {
+        NetTrouble.NAME_TAKEN -> "Someone else is @$name, or looks almost the same. That's why friends can't add you yet."
+        NetTrouble.NAME_REFUSED -> "@$name is not allowed. That's why friends can't add you yet."
+        NetTrouble.NAME_KEPT -> "@$name is kept back. That's why friends can't add you yet."
+        else -> ""
+    }
 
     companion object {
         private const val MOST = 64 * 1024

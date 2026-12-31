@@ -37,7 +37,8 @@ internal class LookFiles(private val root: File, private val take: (pack: String
         }
         val worn = whole ?: partly
         // The version before stays until the next time: the page that is open may still read from it. A partial one stays too: whether it is one can only be read in it.
-        val kept = listOfNotNull(whole, partly).map(::place)
+        // What the game made itself stays as well, or it would be made again and again behind a look file.
+        val kept = (listOfNotNull(whole, partly) + from.filter(MadeLooks::isMade)).map(::place)
         if (tidy && !copied) home.listFiles()?.filter { it !in kept && it.name != DEV }?.forEach { it.deleteRecursively() }
         return worn
     }

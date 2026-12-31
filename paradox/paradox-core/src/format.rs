@@ -574,6 +574,12 @@ pub struct QuickMeta {
     /// `port.json` `skin`: the folder in the pack that holds the look of the launcher's menu.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub skin: String,
+    /// `port.json` `makes_skin`: the port makes the rest of that look on the device, out of the player's own copy (`paradox_port_skin`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub makes_skin: bool,
+    /// `port.json` `start_seconds`: how long the very first start takes, when it is much longer than ten seconds.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub start_seconds: u32,
 }
 
 /// Source art for the packer: paths relative to the input folder (or absolute).
@@ -695,6 +701,16 @@ pub struct PortDescriptor {
     /// `port.json` `skin`: the folder in the pack that holds the look of the launcher's menu.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub skin: String,
+    /// `port.json` `makes_skin`: the port makes the rest of that look on the device, out of the player's own copy (`paradox_port_skin`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub makes_skin: bool,
+    /// `port.json` `start_seconds`: how long the very first start takes, when it is much longer than ten seconds.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub start_seconds: u32,
+    /// Words in `port.json` that this version doesn't know. They don't come into the pack, so whoever packs has to hear of them.
+    /// A new word gets its place above, in [`QuickMeta`] and in `packer.rs`.
+    #[serde(flatten, skip_serializing)]
+    pub unknown: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 impl PortDescriptor {
@@ -739,8 +755,11 @@ impl PortDescriptor {
             requires_copy: None,
             cloud: None,
             skin: String::new(),
+            makes_skin: false,
+            start_seconds: 0,
             credits: None,
             needs: None,
+            unknown: Default::default(),
         }
     }
 }

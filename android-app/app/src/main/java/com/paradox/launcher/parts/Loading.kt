@@ -61,7 +61,7 @@ fun Loading(name: String, part: () -> Float, modifier: Modifier = Modifier) {
                     val sheet = look.picture(strip.file)!!
                     val w = sheet.width / strip.pictures
                     val n = floor(at * strip.pictures).toInt().coerceIn(0, strip.pictures - 1)
-                    drawImage(sheet, IntOffset(n * w, 0), IntSize(w, sheet.height), dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = if (look.skin.pixel) FilterQuality.None else FilterQuality.Low)
+                    piece(sheet, IntOffset(n * w, 0), IntSize(w, sheet.height), IntOffset.Zero, IntSize(size.width.toInt(), size.height.toInt()), look.skin.pixel)
                 })
             }
             turn != null -> {

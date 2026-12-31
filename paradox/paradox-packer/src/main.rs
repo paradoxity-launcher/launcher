@@ -5,6 +5,7 @@
 //! - `credits <folder of the game> <out> [--only <folder of mods>] [--fetch]`  who made its mods, for the page in the launcher
 //! - `make <recipe> <finished game folder> <copy> <out>`  splits a port into what is ours and a list of the rest
 //! - `check <game.paradox> <data.paradox>`  what the launcher does before it takes a copy
+//! - `list <game.paradox>`  whether Paradox Packer knows the list in this pack (publish.ps1 asks before either of them goes out)
 //! - `pack <needs.json> <copy> <out>`  a player's copy as one file for the phone
 
 use std::path::{Path, PathBuf};
@@ -25,6 +26,7 @@ fn main() -> ExitCode {
         }
         ["make", recipe, stage, copy, out, rest @ ..] => split(Path::new(recipe), Path::new(stage), Path::new(copy), Path::new(out), rest.iter().position(|w| *w == "--credits").and_then(|i| rest.get(i + 1)).map(|p| Path::new(*p))),
         ["check", pack, data] => check(Path::new(pack), Path::new(data)),
+        ["list", pack] => same_list(Path::new(pack)),
         ["pack", list, copy, out] => pack(Path::new(list), Path::new(copy), Path::new(out)),
         _ => Err("credits <folder of the game> <out> [--only <folder of mods>] [--fetch]\nmake <recipe> <finished game folder> <a player's copy> <out> [--credits <folder>]\npack <needs.json> <a player's copy> <out.data.paradox>".into()),
     };
@@ -77,10 +79,21 @@ fn check(pack: &Path, data: &Path) -> Result<(), String> {
     let start = std::time::Instant::now();
     let root = paradox_core::needs::check(pack, None, data, &|_, _| {}, &std::sync::atomic::AtomicBool::new(false)).map_err(|e| e.to_string())?;
     println!("it fits, checked in {:.1} s, {}", start.elapsed().as_secs_f32(), root.iter().map(|b| format!("{b:02x}")).collect::<String>());
-    // The player's file is made by Paradox Packer, not by us. With an older list in it nobody could play the new pack.
-    let list = paradox_core::needs::Needs::of(pack, None).map_err(|e| e.to_string())?;
-    if !LISTS.iter().any(|l| paradox_core::needs::Needs::parse(l).is_ok_and(|n| n == list)) {
-        return Err("Paradox Packer has another list for this game. Copy needs.json to paradox-packer/lists/<game>.json and build it again.".into());
+    same_list(pack)
+}
+
+/// The player's file is made by Paradox Packer, not by us. With another list in it the pack would refuse that file, or miss something in it.
+fn same_list(pack: &Path) -> Result<(), String> {
+    use paradox_core::{format::PackKind, needs::Needs, vfs::ParadoxVfs};
+    let meta = ParadoxVfs::mount(pack, None, 8 << 20).map_err(|e| e.to_string())?.quick_meta().clone();
+    if meta.kind != PackKind::Game || meta.requires_copy.is_none() {
+        println!("no player's copy, so no list");
+        return Ok(());
     }
+    let list = Needs::of(pack, None).map_err(|e| e.to_string())?;
+    if !LISTS.iter().any(|l| Needs::parse(l).is_ok_and(|n| n == list)) {
+        return Err(format!("Paradox Packer has another list for {}. Copy needs.json to paradox-packer/lists/<game>.json and build it again.", list.title));
+    }
+    println!("Paradox Packer has the same list");
     Ok(())
 }

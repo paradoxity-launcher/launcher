@@ -2,6 +2,7 @@
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
 package com.paradox.launcher
 
+import com.paradox.launcher.account.NameAnswer
 import org.junit.Assert.assertNotNull
 import java.nio.file.Files
 import java.io.File
@@ -21,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -144,6 +146,20 @@ class NetworkTest {
     }
 
     /** The owner's own device: its name is kept back until the owner gives it. PARADOX_HUB: the server program for this PC. */
+    /** A server that is away is asked less and less often, but soon while somebody looks at their friends. */
+    @Test fun whoLooksDoesNotWaitLong() {
+        val tries = java.util.concurrent.atomic.AtomicInteger(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val phone = ParadoxNetwork(scope, { null }, {}, { names }, { _, _ -> }, pipe = { tries.incrementAndGet(); throw java.io.IOException("nobody is there") }, beat = 20)
+            runBlocking {
+                phone.be(NetAddress("127.0.0.1", 1, "ab".repeat(32)), NetPlayer(ParadoxId.create("Mika"), "FOX", false)); delay(2_000)
+                assertEquals(NetTrouble.NO_CONNECTION, phone.state.value.trouble); val away = tries.get(); assertTrue("$away tries", away in 4..8)
+                phone.looks(1); delay(1_000); val looked = tries.get() - away; assertTrue("$looked tries", looked in 10..26)
+                phone.looks(-1); delay(1_000); val after = tries.get() - away - looked; assertTrue("$after tries", after in 0..2)
+            }
+        } finally { scope.cancel() }
+    }
+
     @Test fun aKeptNameIsGivenAndEverythingOpens() {
         val hub = System.getenv("PARADOX_HUB")?.let(::File)?.takeIf { it.isFile }
         assumeTrue(hub != null)
@@ -156,12 +172,30 @@ class NetworkTest {
             runBlocking {
                 phone.be(to, NetPlayer(ParadoxId.create("Paradox"), "FOX", false))
                 val no = withTimeout(15_000) { phone.state.first { it.trouble == NetTrouble.NAME_KEPT } }
-                assertTrue(no.why, Regex(".* Your code: [0-9a-f]{12}\\.").matches(no.why))
+                assertTrue(no.code, Regex("[0-9a-f]{12}").matches(no.code))
                 assertEquals("the cloud says why", "The cloud needs another name: @Paradox is kept back.", no.noCloud("Paradox")); assertNull(phone.shelf())
                 server.outputStream.apply { write("keep @Paradox ${no.code}\n".toByteArray()); flush() }
                 withTimeout(45_000) { phone.state.first { it.open } }
                 assertNull(phone.state.value.noCloud("Paradox"))
                 phone.shelf().let { s -> assertNotNull("the cloud is open too", s); s!!.close() }
+                // Somebody who chooses a name hears it before there is an account, also when it only looks the same.
+                val new = ParadoxNetwork(scope, { null }, {}, { names }, { _, _ -> })
+                assertEquals(NameAnswer.FREE, new.free(to, "Mika"))
+                val mika = ParadoxNetwork(scope, { null }, {}, { names }, { _, _ -> }); val first = ParadoxId.create("Mika"); mika.be(to, NetPlayer(first, "FOX", false)); withTimeout(15_000) { mika.state.first { it.open } }
+                for (n in listOf("mika", "M1ka", "mi_ka", "Mikaa", "paradox")) assertEquals(n, NameAnswer.TAKEN, new.free(to, n))
+                assertEquals(NameAnswer.KEPT, new.free(to, "admin")); assertEquals(NameAnswer.FREE, new.free(to, "Mike"))
+                val copy = ParadoxNetwork(scope, { null }, {}, { names }, { _, _ -> }); copy.be(to, NetPlayer(ParadoxId.create("M1ka"), "FOX", false))
+                assertEquals("and the network itself refuses it, whatever the launcher asked", NetTrouble.NAME_TAKEN, withTimeout(15_000) { copy.state.first { it.trouble != NetTrouble.CONNECTING && it.trouble != NetTrouble.CLOSED } }.trouble)
+                // Another name is the same account. A friend sees who it was, and the other device hears it although its file is older.
+                val friend = ParadoxNetwork(scope, { null }, {}, { names }, { _, _ -> }); friend.be(to, NetPlayer(ParadoxId.create("Friend_1"), "FOX", false)); withTimeout(15_000) { friend.state.first { it.open } }
+                assertEquals("Request sent to @Mika.", friend.add("Mika")); withTimeout(15_000) { mika.state.first { it.requests.size == 1 } }; mika.accept("Friend_1")
+                withTimeout(15_000) { friend.state.first { it.friends.size == 1 } }
+                assertEquals(NameAnswer.TAKEN, mika.rename("friend1")); assertEquals("their own look", NameAnswer.FREE, mika.free(to, "Mika_")); assertEquals(NameAnswer.FREE, mika.rename("Luna"))
+                assertEquals("Mika", withTimeout(15_000) { friend.state.first { it.friends.singleOrNull()?.name == "Luna" } }.friends[0].was)
+                val called = kotlinx.coroutines.CompletableDeferred<String>()
+                ParadoxNetwork(scope, { null }, {}, { names }, { _, _ -> }, called = { called.complete(it) }).be(to, NetPlayer(first, "FOX", false)); assertEquals("Luna", withTimeout(15_000) { called.await() })
+                assertEquals("without a connection nothing changes", NameAnswer.UNKNOWN, new.rename("Stella"))
+                assertEquals("nobody is there: it can't be said, and nobody is held up", NameAnswer.UNKNOWN, new.free(to.copy(mark = "00".repeat(32)), "Mika"))
             }
         } finally { scope.cancel(); server.destroyForcibly().waitFor(); folder.deleteRecursively() }
     }

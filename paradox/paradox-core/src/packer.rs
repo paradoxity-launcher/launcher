@@ -115,6 +115,8 @@ pub struct PackReport {
     pub skipped_language_files: u32,
     /// Virtual paths left out because they matched an exclude pattern.
     pub excluded_files: Vec<String>,
+    /// Words in `port.json` that nobody knows here. They are not in the pack.
+    pub unknown: Vec<String>,
     pub total_chunks: u32,
     pub unique_chunks: u32,
     pub original_raw_bytes: u64,
@@ -406,6 +408,8 @@ pub fn pack_with_source(
 
     // 1. Load port.json (game) or mod.json (mod), or synthesize from the directory name.
     let (mut port, descriptor_file) = load_or_default_port(input_dir, options)?;
+    // A name that begins with a sign is a note of whoever wrote it.
+    let unknown: Vec<String> = port.unknown.keys().filter(|k| k.starts_with(char::is_alphanumeric)).cloned().collect();
     if let Some(ref title) = options.title_override {
         port.title = title.clone();
     }
@@ -779,6 +783,8 @@ pub fn pack_with_source(
         requires_copy: port.requires_copy,
         cloud: port.cloud,
         skin: port.skin,
+        makes_skin: port.makes_skin,
+        start_seconds: port.start_seconds,
         credits: port.credits,
         needs: port.needs,
     };
@@ -842,6 +848,7 @@ pub fn pack_with_source(
         file_count: manifest.files.len() as u32,
         skipped_language_files: sources.skipped_language_files,
         excluded_files: sources.excluded_files,
+        unknown,
         total_chunks,
         unique_chunks: chunk_entries.len() as u32,
         original_raw_bytes,

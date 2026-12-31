@@ -26,6 +26,7 @@ import com.paradox.launcher.model.momentOf
 import com.paradox.launcher.saves.LauncherSaves
 import com.paradox.launcher.sheet.Sheet
 import com.paradox.launcher.sheet.SheetRow
+import com.paradox.launcher.update.AutoUpdate
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -168,7 +169,8 @@ private fun updateRows(st: ParadoxUiState, vm: ParadoxViewModel) = buildList {
         "The new version was signed by somebody else than yours, so Android refuses it. Ask where you got this one. Back up your saves before you remove it."))
     add(ActionRow("upd:check", "Check for updates", (u.error?.let { "Could not look. $it " } ?: "") + if (u.lastChecked > 0) "Last checked ${momentOf(u.lastChecked)}." else "Not checked yet.",
         run = { vm.checkForUpdates(true) }, enabled = !u.checking, value = if (u.checking) "Checking" else if (u.error != null) "Failed" else null, verb = "Check"))
-    add(flip("upd:auto", "Check automatically", "Looks for updates when Paradox starts. Nothing downloads until you pick it.", st.settings.autoUpdateCheck) { vm.setAutoUpdateCheck(it) })
+    add(flip("upd:auto", "Check automatically", "Looks for updates when Paradox starts.", st.settings.autoUpdateCheck) { vm.setAutoUpdateCheck(it) })
+    add(flip("upd:games", "Update games automatically", "On Wi-Fi, up to ${formatByteSize(AutoUpdate.MOST)} each, and never while you play. Your saves are backed up first.", st.settings.autoUpdateGames) { vm.setAutoUpdateGames(it) })
     val fine = st.allGames.filter { g -> !g.remote && !g.isDemoEntry && u.catalog?.entries?.any { it.id == g.id } == true && u.forGame(g.id) == null }
     if (u.catalog != null) add(InfoRow("upd:ok", "Up to date", "${fine.size + if (u.launcher == null) 1 else 0}", "What needs no update.",
         details = listOfNotNull(if (u.launcher == null) "Paradoxity Launcher" to BuildConfig.VERSION_NAME else null) + fine.map { it.title to it.version.ifBlank { "Installed" } }))

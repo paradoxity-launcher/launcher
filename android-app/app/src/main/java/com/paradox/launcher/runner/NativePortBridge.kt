@@ -98,6 +98,9 @@ object NativePortBridge {
 
     external fun nativeRunPort(libraryPath: String, virtualPath: String, symbol: String): String?
 
+    /** The game that is mounted makes the look of its page [into] a folder (`paradox_port_skin`). Null: done, else why not. Only in a process that ends afterwards. */
+    external fun nativeMakeSkin(libraryPath: String, virtualPath: String, symbol: String, into: String): String?
+
     external fun nativeSetSurface(surface: Surface?)
 
     external fun nativePresentedFrames(): Long

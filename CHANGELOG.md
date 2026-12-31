@@ -2,6 +2,23 @@
 
 The newest version is on top. What changed in a game stands in [its own project](https://github.com/paradoxity-games).
 
+## 0.3.2
+
+- A game can make the look of its page out of your own disc or your own copy, right on your device: its pictures, its buttons, its letters, its sounds, its music. It happens by itself, as soon as you added it and after an update.
+- Small updates of your games load by themselves on Wi-Fi, never while you play. Your saves are backed up first. Under Updates you can turn it off.
+- A game you copy onto your device while Paradox is open shows up by itself.
+- When a game closes by itself before its first picture, Paradox says so every time and offers the next try.
+- Nobody can pose as somebody else: a name that looks almost the same as one that is there (`M1ka` beside `Mika`) can't be taken.
+- You see at once whether a name is free, before you save your ID file.
+- Another name keeps your friends. Before, they stayed with the old name. Friends see for a month who you were, and nobody else can take your old name in that time.
+- Friends always starts with "Add a friend". When something is missing for it, it says what, helps with it and goes on to adding.
+- When the connection breaks, you are back sooner: the launcher tries again every few seconds while you look at your friends or play with one.
+- Friends who are playing right now stand on the page "Play together" itself, chosen and one press away.
+- Playing together: nothing of ours comes up when a hero falls. They watch, and come back by the game's own rule.
+- "Play together" stays on one line, also while friends are playing. So does every other button with something beside its words.
+- The window for updates wears the game in front, as everything else does.
+- With a finger, "Options" on a game's page opened "All games" when the game beside it couldn't be played yet. Now it opens the options.
+
 ## 0.3.1
 
 - "Play together" and the cloud say what is wrong with a name the network doesn't take, and lead straight to another one. It is no new account: saves, friends and achievements stay.

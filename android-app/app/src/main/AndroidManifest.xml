@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- Game updates from the publisher's feed (Settings → Updates). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Whether loading costs the player something here: updates only come by themselves where it doesn't. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- A few seconds after the screen goes off, so that a save reaches the cloud. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- The launcher updating itself from the same feed (PackageInstaller). -->
@@ -102,6 +104,12 @@
             android:name=".driver.DriverTryService"
             android:exported="false"
             android:process=":driver_try" />
+
+        <!-- A game makes the look of its page out of the player's own copy, and the process ends. -->
+        <service
+            android:name=".skin.SkinMakerService"
+            android:exported="false"
+            android:process=":skin_maker" />
 
         <!-- Answers from PackageInstaller about a launcher update. -->
         <receiver

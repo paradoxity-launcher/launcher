@@ -268,7 +268,10 @@ typedef struct AuroraHostApi {
      * {"state": "alone|joining|catching|together|waiting|away|ended", "percent": 0-100,
      *  "why": "|left|version|different|broken|refused|gone|self|removed", "reason": <the game's own number>,
      *  "ms": <there and back>, "watching": true while only the host decides here,
-     *  "screen": "level|menu|movie|loading"} */
+     *  "screen": "level|menu|movie|loading|page"}
+     * "page": nothing is chosen there, the only way is on (results, or everybody has fallen). The
+     * launcher writes nothing over it. A player who dies is still "together": they watch, and come
+     * back by the game's own rule. */
     void (*net_report)(const char* json);
 
     /* ---- SDK v8: the fingers themselves. Only present when sdk_version >= 8. ----
@@ -309,6 +312,22 @@ typedef struct AuroraHostApi {
  * `aurora_port_bind(api)`) immediately before invoking `SDL_main` / `android_main`.
  */
 typedef void (*AuroraPortBindFn)(const AuroraHostApi* api);
+
+/**
+ * Optional: the look of the game's page in the launcher, made on the player's device out of the player's
+ * own copy (the kit's docs/SKINS.md). For games whose art must not travel with the pack. Export
+ * `paradox_port_skin` and say `"makes_skin": true` in port.json.
+ *
+ * The launcher calls it once for each version of the game, after `paradox_port_bind`, in a process of its
+ * own and in the background. The game is not started: there is no window, and the save folder is an empty
+ * one. Write the finished look into `folder`, `skin.json` last, and return 0. Anything else means that
+ * there is none, and the page keeps the launcher's own look. `percent` says how far it is, 0 to 100.
+ *
+ * It has 60 seconds. When the player starts a game meanwhile, the process is ended and it is called again
+ * later: write nowhere else. Pictures are png, webp or jpg, letters ttf, otf or woff, sounds wav, ogg or
+ * mp3. The music may be a wav, however long: the launcher packs it.
+ */
+typedef int32_t (*ParadoxPortSkinFn)(const char* folder, void (*percent)(int32_t percent));
 
 #ifdef __cplusplus
 }

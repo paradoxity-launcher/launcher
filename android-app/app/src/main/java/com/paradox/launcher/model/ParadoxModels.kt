@@ -347,6 +347,8 @@ data class GameEntry(
     val build: String = "",
     /** Where the look of its menu can come from, the best first. After [com.paradox.launcher.skin.LookFiles] only the one it wears. Empty: the launcher wears its own. */
     val looks: List<LookSource> = emptyList(),
+    /** port.json `makes_skin`: it makes the look of its page itself, on this device, out of the player's own copy ([com.paradox.launcher.skin.MadeLooks]). */
+    val makesSkin: Boolean = false,
     /** port.json `group` / `variant`: versions of one game share a group, so they make one cover
      *  and one hub; the variant is the version's name in the hub's ▾ list (e.g. "Wii (Beta)"). */
     val group: String = "",
@@ -475,6 +477,8 @@ data class LauncherSettings(
     val extraContentPaths: List<String> = emptyList(),
     /** Look for game updates when the launcher starts (at most every 6 hours). */
     val autoUpdateCheck: Boolean = true,
+    /** Small updates of installed games load by themselves ([com.paradox.launcher.update.AutoUpdate]). */
+    val autoUpdateGames: Boolean = true,
     /** Defaults every game inherits unless it overrides a key. */
     val globalProfile: GameProfile = GameProfile(),
     /** The title music of the game somebody stays on. Never without [uiSoundsEnabled]. */

@@ -1,6 +1,6 @@
 [package]
 name = "paradox-cli"
-version = "1.0.1"   # The kit's number: raise it whenever makers get a new kit (tools/together.py --release)
+version = "1.0.2"   # The kit's number: raise it whenever makers get a new kit (tools/together.py --release)
 edition.workspace = true
 license.workspace = true
 publish.workspace = true

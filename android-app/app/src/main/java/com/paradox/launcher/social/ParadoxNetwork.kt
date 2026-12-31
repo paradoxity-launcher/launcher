@@ -2,6 +2,8 @@
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
 package com.paradox.launcher.social
 
+import com.paradox.launcher.account.NameAnswer
+import java.io.IOException
 import com.paradox.launcher.account.ParadoxId
 import com.paradox.launcher.saves.CloudShelf
 import com.paradox.launcher.saves.NetShelf
@@ -16,6 +18,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -65,7 +69,11 @@ class ParadoxNetwork(
     /** A friend sent one of the ready-made messages: their name, and the words. */
     private val said: (String, String) -> Unit,
     private val pipe: (NetAddress) -> NetPipe = ::NetPipe,
-    private val now: () -> Long = System::currentTimeMillis
+    private val now: () -> Long = System::currentTimeMillis,
+    /** The account is called differently by now: it got another name on another device, and the file here is from before that. */
+    private val called: (String) -> Unit = {},
+    /** How long the first wait for a new connection is about. Every one after it takes twice as long. */
+    private val beat: Long = 1_500
 ) : NetworkService {
     private data class Goal(val to: NetAddress, val me: NetPlayer)
 
@@ -78,7 +86,9 @@ class ParadoxNetwork(
     private data class Playing(val game: String = "", val places: Int = 0, val build: String = "")
     private var playing = Playing()
     /** Whose game this one is a visit to. */
-    @Volatile private var visiting = ""
+    private val visits = MutableStateFlow("")
+    private var visiting by visits::value
+    private val eyes = MutableStateFlow(0)
     /** The network told us about our seat since the last connection. */
     @Volatile private var seated = false
 
@@ -180,8 +190,21 @@ class ParadoxNetwork(
             fails = if (now() - began > 60_000) 0 else fails + 1
             // A short gap isn't worth telling.
             if (fails > 1) _state.value = Social(trouble = NetTrouble.NO_CONNECTION)
-            delay(((1500L shl fails.coerceAtMost(8)).coerceAtMost(300_000L) * Random.nextDouble(0.7, 1.3)).toLong())
+            pause(fails)
         }
+    }
+
+    override fun looks(by: Int) = eyes.update { it + by }
+
+    /**
+     * Every wait is longer than the one before, so that a server which has trouble isn't flooded by everybody at once. But while somebody looks at their
+     * friends, sits in a game with one or is on the way into it, the next try comes after a few seconds: their place is kept for a minute only.
+     */
+    private suspend fun pause(fails: Int) {
+        val long = ((beat shl fails.coerceAtMost(8)).coerceAtMost(beat * 200) * Random.nextDouble(0.7, 1.3)).toLong()
+        val soon = minOf(long, (beat * Random.nextDouble(2.2, 3.2)).toLong())
+        delay(soon)
+        withTimeoutOrNull(long - soon) { combine(eyes, _room, visits) { n, r, v -> n > 0 || r != null || v.isNotEmpty() }.first { it } }
     }
 
     /** One connection from start to end. Answers why the network doesn't want us, or throws when it was only lost. */
@@ -200,7 +223,7 @@ class ParadoxNetwork(
                 .put("work", work(g.me.id.publicKey)).put("face", g.me.face.lowercase()).put("hide", g.me.hidden).put("v", SPEAKS).toString())
             val first = JSONObject(p.read())
             when (val re = first.optString("re")) {
-                "ok" -> Unit
+                "ok" -> first.optString("code").takeIf { nameOk(it) && it != g.me.id.name }?.let(called)
                 "name_taken" -> return@coroutineScope NetTrouble.NAME_TAKEN to ""
                 "name_not_allowed" -> return@coroutineScope NetTrouble.NAME_REFUSED to ""
                 "name_kept" -> return@coroutineScope NetTrouble.NAME_KEPT to first.optString("code").take(24)
@@ -264,6 +287,25 @@ class ParadoxNetwork(
         re
     }
 
+    /** The account goes on under another name, with its friends and its saves. Only while it is online. */
+    suspend fun rename(name: String): NameAnswer = nameAnswer(ask("rename", "name" to name))
+
+    /** Asks whether somebody could take [name]. Without an account it is a connection of its own, and it says nothing about the player. */
+    suspend fun free(to: NetAddress, name: String): NameAnswer = if (line != null && _state.value.open) nameAnswer(ask("free", "name" to name)) else withContext(Dispatchers.IO) {
+        val p = pipe(to)
+        withTimeoutOrNull(FREE_MS) {
+            coroutineScope {
+                val watch = launch { try { awaitCancellation() } finally { p.close() } }
+                try {
+                    p.open()
+                    if (JSONObject(p.read()).getInt("v") < KNOWS_FREE) return@coroutineScope NameAnswer.UNKNOWN
+                    p.write(JSONObject().put("t", "free").put("n", 1).put("name", name).toString())
+                    nameAnswer(JSONObject(p.read()).optString("re"))
+                } catch (e: IOException) { NameAnswer.UNKNOWN } catch (e: org.json.JSONException) { NameAnswer.UNKNOWN } finally { watch.cancel() }
+            }
+        } ?: NameAnswer.UNKNOWN
+    }
+
     /** The player's own saves. A connection of its own, so that a big one never holds up an invite. Null: not now. */
     suspend fun shelf(): CloudShelf? = withContext(Dispatchers.IO) {
         val to = goal.value?.to ?: return@withContext null
@@ -306,7 +348,10 @@ class ParadoxNetwork(
         const val WORK_BITS = 18
         /** The language of this launcher, and the oldest one of a server it still understands. The server has the same two numbers. */
         private const val KEPT_MS = 20_000L
-        const val SPEAKS = 2
+        private const val FREE_MS = 6_000L
+        /** Servers that speak this can say whether a name is free. */
+        private const val KNOWS_FREE = 3
+        const val SPEAKS = 3
         const val LEAST = 2
         private const val INVITE_SECONDS = 900
 
@@ -330,6 +375,15 @@ class ParadoxNetwork(
         private fun JSONArray?.each(): List<JSONObject> = List((this?.length() ?: 0).coerceAtMost(300)) { this!!.optJSONObject(it) }.filterNotNull()
         private fun JSONArray?.texts(): List<String> = List((this?.length() ?: 0).coerceAtMost(300)) { this!!.optString(it) }.filter(::nameOk)
 
+        private fun nameAnswer(re: String) = when (re) {
+            "ok" -> NameAnswer.FREE
+            "name_taken" -> NameAnswer.TAKEN
+            "name_kept" -> NameAnswer.KEPT
+            "name_not_allowed" -> NameAnswer.REFUSED
+            "too_fast" -> NameAnswer.LATER
+            else -> NameAnswer.UNKNOWN
+        }
+
         fun person(o: JSONObject, names: NetNames): Person? {
             val name = o.optString("name").takeIf(::nameOk) ?: return null
             val being = Being.entries.getOrElse(o.optInt("being")) { Being.OFFLINE }
@@ -342,7 +396,7 @@ class ParadoxNetwork(
                 party = if (being == Being.PLAYING && places > 1) listOf(me) else emptyList(), places = places, taken = o.optInt("taken").coerceIn(0, 8), build = o.optString("build").take(24),
                 seen = if (being != Being.OFFLINE) "" else when (val d = o.optInt("days")) { 0 -> "today"; 1 -> "yesterday"; in 2..60 -> "$d days ago"; else -> "a long time ago" },
                 achievements = o.optInt("done").coerceAtLeast(0), newest = names.achievement(o.optString("newest")),
-                shared = listOfNotNull(names.mine(code))
+                shared = listOfNotNull(names.mine(code)), was = o.optString("was").takeIf(::nameOk).orEmpty()
             )
         }
 

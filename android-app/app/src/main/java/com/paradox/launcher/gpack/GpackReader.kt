@@ -244,6 +244,7 @@ object GpackReader {
                 build = json.optString("content_hash", ""),
                 looks = inOrder(beside.mapNotNull(::inspectLook), id, file.absolutePath,
                     if (json.optString("skin").isBlank()) emptyList() else listOf(LookSource(file.absolutePath, json.optString("content_hash")))),
+                makesSkin = json.optBoolean("makes_skin", false),
                 group = json.optString("group", ""),
                 variant = json.optString("variant", ""),
                 requiresDisc = json.optJSONObject("requires_disc")?.toString() ?: "",
@@ -369,12 +370,18 @@ object GpackReader {
         return runCatching { JSONObject(side.readText()) }.getOrNull()?.takeIf { it.has("percent") }
     }
 
-    /** Every game in [paths] and in the folders there, two levels deep. The first one of an id counts. [quiet]: big folders without any. */
-    fun scanDirectories(paths: List<String>, quiet: QuietFolders? = null): List<GameEntry> {
+    /** Every pack in [paths] and in the folders there, two levels deep. [quiet]: big folders without any. */
+    fun filesIn(paths: List<String>, quiet: QuietFolders? = null): List<File> =
+        paths.flatMap { FileSearch.files(File(it), 3, { name -> name != "mods" }, quiet, ::isPackName) }
+
+    fun scanDirectories(paths: List<String>, quiet: QuietFolders? = null): List<GameEntry> = read(filesIn(paths, quiet))
+
+    /** The games in these files. The first one of an id counts. */
+    fun read(files: List<File>): List<GameEntry> {
         val found = mutableListOf<GameEntry>()
         val seenIds = mutableSetOf<String>()
         val looks = mutableListOf<Pair<String, LookSource>>()
-        for (path in paths) FileSearch.files(File(path), 3, { it != "mods" }, quiet, ::isPackName).forEach { file ->
+        files.forEach { file ->
             val game = inspectArchive(file)
             if (game == null) inspectLook(file)?.let { looks += it } else if (seenIds.add(game.id)) found += game
         }

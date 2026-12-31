@@ -256,10 +256,11 @@ class Shell(private val vm: ParadoxViewModel, app: Application, private val pref
     private val me by derivedStateOf { known.profile }
     private val folk = object : FriendWork {
         override val social by derivedStateOf { known.social }
-        override val cards by derivedStateOf { FriendCards.of(social, fits = { people.missing(it) == null }, solve = people::solves) }
+        override val cards by derivedStateOf { FriendCards.of(social, fits = { people.missing(it) == null }, solve = people::solves, owner = if (BuildConfig.OWN) people.name else "") }
         override fun person(name: String) = people.multiplayer.person(name)
         override fun add() = people.multiplayer.addFriend()
         override fun solve(what: NetTrouble) = people.solve(what)
+        override fun looks(by: Int) = people.looks(by)
     }
     private val you = object : YouWork {
         override fun make() = account()
@@ -287,7 +288,7 @@ class Shell(private val vm: ParadoxViewModel, app: Application, private val pref
     /** What news from a person wears: the game it is about, or whatever is in front. */
     fun lookOf(h: Hailed): Look = h.invite?.let { i -> home.pages.firstOrNull { it.id == i.game.id } }?.let(home::lookOf) ?: places.top.look
 
-    private inner class Seating(private val id: String) : SeatWork {
+    private inner class Seating(override val id: String) : SeatWork {
         private val info get() = game(id)?.multiplayer
         /** Games that are only played from device to device have one seat here. */
         val most: Int get() = info?.let { if (it.local) it.maxPlayers.coerceIn(1, 4) else 1 } ?: 1
@@ -318,7 +319,7 @@ class Shell(private val vm: ParadoxViewModel, app: Application, private val pref
     /** A new account, or another name for the one there is. */
     fun account(rename: Boolean = false) {
         val flow = AccountFlow(people, if (rename) people.id else null)
-        val page = AccountPage(ours, flow) { people.multiplayer.addFriend() }
+        val page = AccountPage(ours, flow, if (rename) people.renamesBecause() else "") { people.multiplayer.addFriend() }
         flow.found = { id -> if (places.top === page) places.back(); vm.showBanner(people.back(id)) }
         places.go(page)
     }
@@ -373,6 +374,7 @@ class Shell(private val vm: ParadoxViewModel, app: Application, private val pref
         override fun start(ids: List<String>) = vm.load(ids)
         override fun pause() = vm.pauseLoading()
         override fun cover(n: News) = game(n.id)?.coverImagePath
+        override fun scene(n: News) = game(n.id)?.let(::sceneOf)
         override fun banner(n: News): Banner {
             val g = game(n.id) ?: return Banner()
             val page = home.pages.firstOrNull { it.id == n.id }

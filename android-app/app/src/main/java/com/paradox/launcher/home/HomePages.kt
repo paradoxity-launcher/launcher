@@ -28,10 +28,10 @@ data class HomeLine(val first: String, val then: String = "", val goal: Int? = n
 
 /**
  * One of the big buttons. [note]: quieter, beside its words. [part]: how far something is, 0 to 1. [cloud]: it is the small one under the menu, and shows
- * how it stands with the saves. [line]: what that picture means. It stands beside it while it matters.
+ * how it stands with the saves. [line]: what that picture means. It stands beside it while it matters. [brief]: the note where there is no room for it.
  */
 @Immutable
-data class HomeButton(val what: HomeDo, val words: String, val note: String = "", val part: Float? = null, val cloud: CloudMark? = null, val line: HomeLine? = null)
+data class HomeButton(val what: HomeDo, val words: String, val note: String = "", val part: Float? = null, val cloud: CloudMark? = null, val line: HomeLine? = null, val brief: String = "")
 
 /** One page of the row: a game, or the launcher itself. */
 @Immutable
@@ -147,7 +147,7 @@ object HomePages {
         return page.copy(
             buttons = listOfNotNull(
                 HomeButton(HomeDo.PLAY, if (g.lastPlayedEpochMs > 0) "Continue" else "Play", played(g.playtimeMinutes)),
-                together?.let { HomeButton(HomeDo.TOGETHER, "Play together", if (playing > 0) "$playing playing" else "") },
+                together?.let { HomeButton(HomeDo.TOGETHER, "Play together", if (playing > 0) "$playing playing" else "", brief = if (playing > 0) "$playing" else "") },
                 // A game without achievements has no such button. It never says 0 / 0.
                 if (goals.isEmpty()) null else HomeButton(HomeDo.GOALS, word.many, "${goals.count { it.unlocked }}$STAY/$STAY${goals.size}"),
                 HomeButton(HomeDo.SETTINGS, "Settings"),

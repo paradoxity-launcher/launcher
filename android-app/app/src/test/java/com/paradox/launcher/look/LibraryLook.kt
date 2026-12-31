@@ -181,6 +181,7 @@ class UpdateLook : PagesLookBase() {
         override fun start(ids: List<String>) {}
         override fun pause() {}
         override fun cover(n: News) = if (n.id == "g") File(sample, "p1.webp").path else null
+        override fun scene(n: News) = if (n.id == "h") CoverScene.of(dressed) else null
         override fun banner(n: News) = if (n.id == "g") Banner(File(sample, "back.webp").path, File(sample, "logo.webp").path) else if (n.id == "n") Banner(File(sample, "play.webp").path) else Banner()
         override fun seen() {}
     }
@@ -198,7 +199,22 @@ class UpdateLook : PagesLookBase() {
             val loading = UpdateProgress(UpdatePhase.DOWNLOADING, 20L shl 20, 45L shl 20, 5L shl 20)
             of("running", Work(listOf(game, long, fresh, launcher), UpdatesState(running = "g", progress = loading, waiting = listOf("h", "n"))), "n") { w, _ -> w.press(Act.UP, false); w.press(Act.UP, false) }
             of("trouble", Work(listOf(game, long), UpdatesState(troubles = mapOf("g" to "There is no room for it: it needs 3,4\u00a0GB free."), resumable = setOf("h")))) { w, _ -> w.press(Act.UP, false); w.press(Act.UP, false); w.press(Act.YES, false) }
-            of("done", Work(listOf(game, long))) { w, shown -> (w.press(Act.RIGHT, false)); shown.play(64) }
+            of("done", Work(listOf(game, long))) { w, shown -> (w.press(Act.RIGHT, false)); shown.play(64); assertEquals("one button where there is no room for two", if (screen == Screen.SQUARE) UpdateWindow.TEXT else UpdateWindow.LATER, w.at) }
+        }
+        assertEquals("", wrong.joinToString("\n"))
+    }
+
+    /** It wears the game in front like everything else of ours. */
+    @Test fun inEveryLook() {
+        val wrong = ArrayList<String>()
+        for (look in Studio.looks(File(temp.root, "all"))) for (screen in listOf(Screen.HANDHELD, Screen.SQUARE)) {
+            val busy = UpdatesState(running = "h", progress = UpdateProgress(UpdatePhase.DOWNLOADING, 20L shl 20, 45L shl 20, 5L shl 20))
+            for ((name, state, ups) in listOf(Triple("news", UpdatesState(), 0), Triple("ours", UpdatesState(), 1), Triple("busy", busy, 2))) {
+                val w = UpdateWindow(around(look), Work(listOf(game, long.copy(title = "The Long Winter of the Lighthouse Keeper"), launcher), state)); assertEquals(look.id, w.look.id)
+                val shown = show(w, screen); repeat(ups) { w.press(Act.UP, false) }; shown.play(260); shown.settle()
+                // How big a game's letters are, and its own colours, is not this test's business, as long as they can be read.
+                wrong += shown.look("update_in_${look.id}_$name", w).filter { "small letters" !in it && "hard to read, 4" !in it }
+            }
         }
         assertEquals("", wrong.joinToString("\n"))
     }

@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.paradox.launcher.BuildConfig
 import com.paradox.launcher.LauncherEvent
 import com.paradox.launcher.ParadoxViewModel
 import com.paradox.launcher.account.ParadoxId
@@ -77,7 +78,9 @@ class LauncherSaves(private val vm: ParadoxViewModel, private val context: Conte
         !on -> "The cloud is off."
         vm.people.id == null -> "With an account they go to the cloud by themselves."
         vm.uiState.value.updates.catalog?.network == null -> "The cloud isn't open yet."
-        else -> vm.uiState.value.run { social.noCloud(profile.name) }
+        else -> vm.uiState.value.run {
+            if (BuildConfig.OWN && !social.open && social.trouble == NetTrouble.NAME_KEPT) "The cloud opens when you give @${profile.name} to this device in your server's window." else social.noCloud(profile.name)
+        }
     }
 
     /** Everything that decides what the cloud can do. When one of it changes, it looks again. */

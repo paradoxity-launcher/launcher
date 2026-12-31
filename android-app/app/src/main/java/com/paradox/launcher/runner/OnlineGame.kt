@@ -29,6 +29,8 @@ data class OnlineView(
     val percent: Int = -1,
     /** One small line over the game while something is different from normal. */
     val line: String = "",
+    /** [line] only says why nothing happens here. Most hosts go on at once, so it waits a few seconds. */
+    val later: Boolean = false,
     /** [line] is about a screen of the game (a map, a menu, a film): their titles are in the middle of the top. */
     val screen: Boolean = false,
     /** The touch buttons are grey and do nothing: the host decides. */
@@ -124,12 +126,13 @@ class OnlineGame(
             line = when {
                 with.isEmpty() || room == null && !visit -> ""
                 visit && !wasTogether -> ""
-                s == "joining" || s == "catching" || visit && s == "alone" -> if (visit) "Back to @$with's game" else if (wasTogether) "@$with is coming back" else "@$with is joining"
+                s == "joining" || s == "catching" || visit && s == "alone" -> if (visit) "Connecting to @$with again" else if (wasTogether) "@$with is coming back" else "@$with is joining"
                 s == "waiting" -> "Waiting for @$with"
                 s == "away" -> if (visit) "@$with paused the game" else "@$with is away"
-                visit && report.watching && report.screen != "loading" -> if (report.screen == "movie") "@$with can skip this" else "@$with is choosing"
+                visit && report.watching && report.screen !in QUIET -> if (report.screen == "movie") "@$with can skip this" else "@$with is choosing"
                 else -> ""
             },
+            later = visit && s == "together" && report.screen != "movie",
             screen = s == "together" && report.screen != "level",
             watching = visit && (report.watching || s != "together"), together = s == "together"
         )
@@ -140,6 +143,8 @@ class OnlineGame(
         const val NO_NETWORK = "Connecting to ParadoxNet"
         const val COMING = "Getting the game"
         const val CATCHING = "Almost there"
+        /** Nothing is decided there. "page": results, or everybody has fallen, and the only way is on. Dying shows no line of ours, in no game. */
+        val QUIET = setOf("loading", "page")
         val AGAIN = setOf("different", "broken", "gone")
 
         /** Why it can't work, when it is not just that someone left. */

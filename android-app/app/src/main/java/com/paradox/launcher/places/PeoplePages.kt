@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,8 @@ interface FriendWork {
     fun add()
     /** The player wants to do something about it. */
     fun solve(what: NetTrouble)
+    /** A page with them is on the screen (1), or gone (-1). */
+    fun looks(by: Int) {}
 }
 
 /** The cards of the player's friends: the same on the launcher's own page, beside the seats of a game, and over a running one. */
@@ -77,11 +80,16 @@ internal class Friends(private val work: FriendWork, private val feel: Feel) {
         }
     }
 
+    /** Somebody has this page in front of them: without a connection it is tried again soon. */
+    @Composable
+    fun Looked() = DisposableEffect(work) { work.looks(1); onDispose { work.looks(-1) } }
+
     @Composable
     fun Sum() = Words(FriendCards.sum(social), ink = LocalSkin.current.skin.colours.dim, lines = 1)
 
     @Composable
     fun Cards(at: Int, grid: LazyGridState, columns: Int, chosen: @Composable (Int) -> Boolean, tap: (Int) -> Unit) {
+        Looked()
         Follow(grid, at)
         LazyVerticalGrid(GridCells.Fixed(columns), Modifier.wider(14.dp, 14.dp).fillMaxSize(), grid, PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(GAP.dp), horizontalArrangement = Arrangement.spacedBy(GAP.dp)) {
             items(cards.size, key = { cards.getOrNull(it)?.key ?: it }) { i ->
@@ -89,7 +97,7 @@ internal class Friends(private val work: FriendWork, private val feel: Feel) {
                 when (val c = cards.getOrNull(i)) {
                     is FriendCard.Someone -> Seat("@${c.who.name}", c.note, on, { tap(i) }, high = HIGH, strong = c.waits) { Face(c.who.mark, FACE, pale = c.who.being == Being.OFFLINE && !c.waits) }
                     FriendCard.Add -> Seat("Add a friend", "", on, { tap(i) }, high = HIGH) { ink -> FreePlace(FACE, ink, plus = true) }
-                    is FriendCard.Trouble -> Seat(c.does ?: if (c.what == NetTrouble.BANNED) "Banned" else c.what.title, "", on, { tap(i) }, high = HIGH) { ink -> FreePlace(FACE, ink) }
+                    is FriendCard.Trouble -> if (c.adds) Seat("Add a friend", "", on, { tap(i) }, high = HIGH) { ink -> FreePlace(FACE, ink, plus = true) } else Seat(c.does ?: if (c.what == NetTrouble.BANNED) "Banned" else c.what.title, "", on, { tap(i) }, high = HIGH) { ink -> FreePlace(FACE, ink) }
                     null -> {}
                 }
             }
@@ -102,7 +110,7 @@ internal class Friends(private val work: FriendWork, private val feel: Feel) {
         when (val c = cards.getOrNull(at)) {
             is FriendCard.Someone -> { Words(foldable("@${c.who.name}"), letter = Letter.HEAD); Words(c.says); if (c.more.isNotEmpty()) Words(c.more, ink = dim) }
             FriendCard.Add -> { Words("Add a friend", letter = Letter.HEAD); Words("By @name. They have to say yes."); Words("You then see here when they play, and can join them in games that allow it.", ink = dim) }
-            is FriendCard.Trouble -> { Words(c.what.title, letter = Letter.HEAD); Words(c.text) }
+            is FriendCard.Trouble -> { Words(foldable(c.title), letter = Letter.HEAD); Words(c.text) }
             null -> {}
         }
     }
@@ -152,6 +160,8 @@ class PeoplePage(around: Around, friends: FriendWork, private val me: () -> Play
 
 /** The seats of a game on this device. */
 interface SeatWork {
+    /** The game they belong to. */
+    val id: String
     /** "2 to 4 players" */
     val players: String
     val seats: List<SeatCard>
@@ -166,11 +176,16 @@ interface SeatWork {
 class TogetherPage(around: Around, private val work: SeatWork?, friends: FriendWork, toFriends: Boolean = false) : Page(around) {
     private val folk = Friends(friends, around.feel)
     private val seats: List<SeatCard> get() = work?.seats.orEmpty()
-    private val all: Int get() = seats.size + if (work?.online == true) 1 else 0
+    /** The seats, and the card for inviting. */
+    private val own: Int get() = seats.size + if (work?.online == true) 1 else 0
+    /** Friends who play this very game with a place free: most people open this page because of them. As many as fit, and all of them stand under Friends. */
+    private val near: List<Int> get() = if (work?.online != true) emptyList() else
+        folk.cards.withIndex().filter { (_, c) -> c is FriendCard.Someone && c.joins && c.who.game?.id == work.id }.map { it.index }.take((2 * minOf(4, (room + gap) / (NARROWEST + gap)) - own).coerceAtLeast(0))
+    private val all: Int get() = own + near.size
     private val gap get() = if (units.narrow) 12 else Friends.GAP
     private val room get() = units.wide - units.side - 168
     /** They stand in two rows when a card would get too narrow for its words. */
-    private val two get() = (room - gap * (all - 1)) / all.coerceAtLeast(1) < 138
+    private val two get() = (room - gap * (all - 1)) / all.coerceAtLeast(1) < NARROWEST
 
     init { if (toFriends && work != null) begin(1) }
 
@@ -183,17 +198,21 @@ class TogetherPage(around: Around, private val work: SeatWork?, friends: FriendW
     override val tabs get() = if (work == null) emptyList() else listOf(TabName("Play together"), folk.tab)
     override val count get() = if (seated) all else folk.cards.size
     override val columns get() = if (!seated) folk.columns(units.narrow) else if (two) (all + 1) / 2 else all.coerceAtLeast(1)
-    override fun keyOf(i: Int) = if (seated) null else folk.keyOf(i)
+    override fun keyOf(i: Int) = if (seated) friend(i)?.let(folk::keyOf) else folk.keyOf(i)
+    override val first get() = if (seated && near.isNotEmpty()) own else 0
+    /** Which of the friends' cards this one is. Null: a seat. */
+    private fun friend(i: Int): Int? = near.getOrNull(i - own)
 
     override fun does(i: Int) {
         if (!seated) return folk.does(i)
+        friend(i)?.let { return folk.does(it) }
         val s = seats.getOrNull(i)
         // Without the network nobody can be asked. The other page says why, and what to do about it.
         if (s != null) work?.change(s.seat) else if (folk.social.open) work?.invite() else flip(1)
     }
 
     override val hints: List<Hint> get() {
-        val verb = if (!seated) folk.verb(at) else seats.getOrNull(at)?.verb ?: "Invite"
+        val verb = if (!seated) folk.verb(at) else friend(at)?.let(folk::verb) ?: seats.getOrNull(at)?.verb ?: "Invite"
         return listOfNotNull(if (tabs.size > 1) Hint(Act.TAB_RIGHT, "Next page") else null, verb?.let { Hint(Act.YES, it) }, Hint(Act.BACK, "Back"))
     }
 
@@ -202,6 +221,7 @@ class TogetherPage(around: Around, private val work: SeatWork?, friends: FriendW
     @Composable
     override fun BoxScope.Things() {
         if (!seated) return folk.Cards(at, grid(), columns, { chosen(it) }, ::tap)
+        folk.Looked()
         val wide = minOf(300f, (room - gap * (columns - 1)) / columns.toFloat())
         val high = if (two) minOf(236, (units.high - 220 - gap) / 2) else 250
         Column(verticalArrangement = Arrangement.spacedBy(gap.dp)) {
@@ -209,23 +229,31 @@ class TogetherPage(around: Around, private val work: SeatWork?, friends: FriendW
         }
     }
 
+    /** Smaller where friends fill a second row, so that the widest name still has its lines. */
+    private val face get() = if (two && near.isNotEmpty()) 56 else Friends.FACE
+
     @Composable
     private fun One(i: Int, modifier: Modifier, high: Int) {
-        val s = seats.getOrNull(i) ?: return Seat("Invite a friend", "", chosen(i), { tap(i) }, modifier, high) { ink -> FreePlace(Friends.FACE, ink, plus = true) }
+        (friend(i)?.let(folk.cards::getOrNull) as? FriendCard.Someone)?.let { c -> return Seat("@${c.who.name}", if (two) "" else "Playing now", chosen(i), { tap(i) }, modifier, high) { Face(c.who.mark, face) } }
+        val s = seats.getOrNull(i) ?: return Seat("Invite a friend", "", chosen(i), { tap(i) }, modifier, high) { ink -> FreePlace(face, ink, plus = true) }
         Seat(s.name, s.note, chosen(i), { tap(i) }, modifier, high) { ink ->
             val mark = s.mark
-            if (mark != null) Face(mark, Friends.FACE, photo = photo(s.photo)) else if (s.free) FreePlace(Friends.FACE, ink) else SeatFace(s.seat, Friends.FACE)
+            if (mark != null) Face(mark, face, photo = photo(s.photo)) else if (s.free) FreePlace(face, ink) else SeatFace(s.seat, face)
         }
     }
 
     @Composable
     override fun ColumnScope.Side() {
         if (!seated) return folk.Side(at)
+        friend(at)?.let { return folk.Side(it) }
         val s = seats.getOrNull(at)
         if (s != null) { Words(foldable(s.title), letter = Letter.HEAD); Words(s.says); return }
         Words("Invite a friend", letter = Letter.HEAD)
         Words("For a friend somewhere else. Both need the game.")
-        val not = if (!folk.social.open) folk.social.why else if (folk.social.friends.isEmpty()) "No friends yet." else ""
+        val not = if (!folk.social.open) (folk.cards.firstOrNull() as? FriendCard.Trouble)?.let { "${it.title}. ${it.text}" } ?: folk.social.why else if (folk.social.friends.isEmpty()) "No friends yet." else ""
         if (not.isNotEmpty()) Words(not, ink = LocalSkin.current.skin.colours.dim)
     }
+
+    /** A card with less room than this has none for its words. */
+    private companion object { const val NARROWEST = 138 }
 }

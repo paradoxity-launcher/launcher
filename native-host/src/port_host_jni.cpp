@@ -936,29 +936,75 @@ static void native_set_gamepad(JNIEnv*, jobject, jint port, jlong axes, jlong co
     }
 }
 
+// The library a game starts with, out of the pack that is mounted, and only when the pack itself names it. Null: `why` says it.
+static void* open_entry(const std::string& path, const std::string& virtual_path, const std::string& symbol, std::string& why) {
+    auto* vfs = aurora::active_vfs_instance();
+    ParadoxStatC stat{};
+    if (!vfs || paradox_vfs_stat(vfs, virtual_path.c_str(), &stat) != 0 || !stat.executable ||
+        stat.from_cow_overlay) {
+        why = "Entry library is not an executable in the mounted archive";
+        return nullptr;
+    }
+    if (trust != Trust::anything &&
+        paradox_vfs_check_entry(vfs, host_api.game_id, virtual_path.c_str(), symbol.c_str()) != 0) {
+        why = "Not started: " + last_vfs_message();
+        return nullptr;
+    }
+    std::string load_error;
+    void* lib = aurora::load_port_library(path, load_error);
+    if (!lib) why = "Loading entry library: " + load_error;
+    return lib;
+}
+
+static AuroraPortBindFn find_bind(void* lib) {
+    auto bind = reinterpret_cast<AuroraPortBindFn>(dlsym(lib, "paradox_port_bind"));
+    return bind ? bind : reinterpret_cast<AuroraPortBindFn>(dlsym(lib, "aurora_port_bind"));
+}
+
+struct SkinWork {
+    ParadoxPortSkinFn make;
+    AuroraPortBindFn bind;
+    std::string folder;
+    int32_t result = -1;
+};
+static void skin_percent(int32_t) {}   // nobody waits for it, so nobody is told
+
+static void* run_skin_work(void* given) {
+    auto* work = static_cast<SkinWork*>(given);
+    if (work->bind) work->bind(&host_api);
+    work->result = work->make(work->folder.c_str(), skin_percent);
+    return nullptr;
+}
+
+// The game makes the look of its page out of the player's own copy (paradox_port_skin). The process ends afterwards.
+static jstring native_make_skin(JNIEnv* env, jobject, jstring j_path, jstring j_virtual_path, jstring j_symbol, jstring j_folder) {
+    std::string why;
+    void* lib = open_entry(jstr_to_std(env, j_path), jstr_to_std(env, j_virtual_path), jstr_to_std(env, j_symbol), why);
+    if (!lib) return to_java(env, why);
+    SkinWork work{reinterpret_cast<ParadoxPortSkinFn>(dlsym(lib, "paradox_port_skin")), find_bind(lib), jstr_to_std(env, j_folder)};
+    if (!work.make) return to_java(env, "the game has no paradox_port_skin");
+    aurora::enter_virtual_cwd();
+    pthread_t thread;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 16 * 1024 * 1024);
+    const int error = pthread_create(&thread, &attr, run_skin_work, &work);
+    pthread_attr_destroy(&attr);
+    if (error != 0) return to_java(env, "no thread for it: " + std::to_string(error));
+    pthread_join(thread, nullptr);
+    return work.result == 0 ? nullptr : to_java(env, "the game stopped at step " + std::to_string(work.result));
+}
+
 static jstring native_run_port(JNIEnv* env, jobject, jstring j_path, jstring j_virtual_path, jstring j_symbol) {
     auto fail = [env](const std::string& message) {
         __android_log_print(ANDROID_LOG_ERROR, kTag, "%s", message.c_str());
         return to_java(env, message);
     };
-    auto* vfs = aurora::active_vfs_instance();
-    auto virtual_path = jstr_to_std(env, j_virtual_path);
-    ParadoxStatC stat{};
-    if (!vfs || paradox_vfs_stat(vfs, virtual_path.c_str(), &stat) != 0 || !stat.executable ||
-        stat.from_cow_overlay) {
-        return fail("Entry library is not an executable in the mounted archive");
-    }
-    auto path = jstr_to_std(env, j_path);
     auto symbol = jstr_to_std(env, j_symbol);
-    if (trust != Trust::anything &&
-        paradox_vfs_check_entry(vfs, host_api.game_id, virtual_path.c_str(), symbol.c_str()) != 0) {
-        return fail("Not started: " + last_vfs_message());
-    }
-    std::string load_error;
-    void* lib = aurora::load_port_library(path, load_error);
-    if (!lib) return fail("Loading entry library: " + load_error);
-    auto bind = reinterpret_cast<AuroraPortBindFn>(dlsym(lib, "paradox_port_bind"));
-    if (!bind) bind = reinterpret_cast<AuroraPortBindFn>(dlsym(lib, "aurora_port_bind"));
+    std::string why;
+    void* lib = open_entry(jstr_to_std(env, j_path), jstr_to_std(env, j_virtual_path), symbol, why);
+    if (!lib) return fail(why);
+    auto bind = find_bind(lib);
     PortEntry entry{
         reinterpret_cast<int (*)(int, char**)>(dlsym(lib, symbol.c_str())),
         bind,
@@ -1184,6 +1230,8 @@ static const JNINativeMethod kBridgeMethods[] = {
      "Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
      "Ljava/lang/String;JZZ)Ljava/lang/String;",
      reinterpret_cast<void*>(native_mount_and_prepare)},
+    {"nativeMakeSkin", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+     reinterpret_cast<void*>(native_make_skin)},
     {"nativeRunPort", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
      reinterpret_cast<void*>(native_run_port)},
     {"nativeSetSurface", "(Landroid/view/Surface;)V", reinterpret_cast<void*>(native_set_surface)},

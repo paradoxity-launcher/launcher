@@ -137,13 +137,13 @@ class ShellLook : ShellLookBase() {
             remove("motion").putBoolean("reduce_motion", true).putString("theme", "AMBER").putString("scanlines", "ON").putString("look", "ORIGINAL").putBoolean("trailers", true).putBoolean("new_launcher", false)
             putBoolean("trailers_new", true).putString("device_class", "LOW").putString("global_driver", driver).putBoolean("glyph_auto", false).putString("glyph_style", "PLAYSTATION")
             putString("confirm_button", ConfirmButton.entries.last().name).putString("nintendo_colors", NintendoColors.entries.last().name).putBoolean("oled_black", true).putBoolean("ui_sounds", false)
-            putBoolean("debug_log", true).putInt("vfs_cache_mb", 256).putInt("repeat_initial_ms", 350).putBoolean("developer_options", true).putBoolean("demo_entries", false)
+            putBoolean("debug_log", true).putInt("vfs_cache_mb", 256).putInt("repeat_initial_ms", 350).putBoolean("developer_options", true).putBoolean("demo_entries", false).putBoolean("auto_update_games", false)
             putString("extra_paths", "/storage/1234-5678/Games\n/storage/emulated/0/Ports").putString("global_profile", profile)
         }
         fun check(s: LauncherSettings) {
             assertEquals(listOf(UiMotion.OFF, DeviceTier.LOW, driver, ButtonGlyphStyle.PLAYSTATION, ConfirmButton.entries.last(), NintendoColors.entries.last()),
                 listOf(s.motion, s.deviceClass, s.globalDriverId, s.glyphStyle, s.confirmButton, s.nintendoColors))
-            assertEquals(listOf(false, true, false, true, true, false, false), listOf(s.glyphAuto, s.oledPureBlack, s.uiSoundsEnabled, s.debugLog, s.developerOptions, s.showDemoEntries, s.autoUpdateCheck))
+            assertEquals(listOf(false, false, true, false, true, true, false, false), listOf(s.autoUpdateGames, s.glyphAuto, s.oledPureBlack, s.uiSoundsEnabled, s.debugLog, s.developerOptions, s.showDemoEntries, s.autoUpdateCheck))
             assertEquals(listOf(256, 350, 40, 0.75f), listOf(s.vfsCacheBudgetMb, s.repeatInitialMs, s.globalProfile.fpsCap, s.globalProfile.resolutionScale))
             assertEquals(listOf("/storage/1234-5678/Games", "/storage/emulated/0/Ports"), s.extraContentPaths)
         }

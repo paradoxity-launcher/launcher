@@ -112,9 +112,9 @@ class OverGame(val title: String, val feel: Feel, val lists: SheetController, va
 
 /** [now] once it has stayed the same for a moment: what is only there for a blink doesn't flicker. */
 @Composable
-internal fun <T> settled(now: T, first: T): T {
+internal fun <T> settled(now: T, first: T, wait: Long = 250): T {
     var shown by remember { mutableStateOf(first) }
-    LaunchedEffect(now) { delay(250); shown = now }
+    LaunchedEffect(now) { delay(250); if (wait > 250) { shown = first; delay(wait - 250) }; shown = now }
     return shown
 }
 
@@ -127,7 +127,7 @@ fun OverGameView(o: OverGame, hands: Hands, calm: Boolean) = CompositionLocalPro
         val lists = o.lists.state.collectAsState().value.isNotEmpty()
         val typing = o.keyboard.open
         val screen = settled(o.online.screen, false)
-        val line = settled(o.online.line, "")
+        val line = settled(o.online.line, "", if (o.online.later) 4_000 else 250)
         var inTheWay by remember { mutableStateOf(false) }
 
         LoadingPicture(o, lists)

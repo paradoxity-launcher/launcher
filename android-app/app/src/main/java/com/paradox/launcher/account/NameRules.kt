@@ -24,10 +24,17 @@ object NameRules {
     fun taking(name: String): String? = problem(name) ?: if (isKept(name) && !BuildConfig.OWN) "That name is kept back. Take another one." else null
 
     /** Nobody can pose as the people behind it. The server has the same list, and its answer counts. */
-    fun isKept(name: String): Boolean = plain(name).let { p -> KEPT.any { plain(it) == p } || p.startsWith(plain("paradox")) }
+    fun isKept(name: String): Boolean {
+        val p = plain(name)
+        return KEPT.any { plain(it) == p } || plain("paradox") in p || POSES.map(::plain).any { p.startsWith(it) || p.endsWith(it) } ||
+            name.split('_').any { part -> (POSES + PARTS).any { plain(it) == plain(part) } }
+    }
 
     private fun plain(name: String): String = single(name.lowercase().replace("_", "").map { if (it == 'l') 'i' else LOOKS_LIKE[it] ?: it }.joinToString(""))
 
+    /** Also as a part of a name: `Mika_Official`, `admin_mika`. */
+    private val POSES = listOf("admin", "administrator", "moderator", "official")
+    private val PARTS = listOf("mod", "support", "staff")
     private val KEPT = listOf("admin", "administrator", "moderator", "mod", "paradox", "official", "support", "system", "staff", "hub", "server", "help", "everyone", "nobody")
 
     /** Two names that count as the same. */

@@ -2,9 +2,7 @@
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
 package com.paradox.launcher.parts
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,10 +19,12 @@ import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.draw
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.paradox.launcher.shell.LocalUnits
@@ -34,13 +34,14 @@ import com.paradox.launcher.skin.Piece
 import com.paradox.launcher.ui.theme.ParadoxTokens.House
 
 /**
- * One of the big buttons of a menu. [note]: a word beside it, quieter ("2 h 05 m"). [part]: how far something is, 0 to 1.
+ * One of the big buttons of a menu. [note]: what there is to know beside its words, quieter ("2 h 05 m"). It never moves them: they stay on
+ * their line, and without room for all of it there is [brief], or nothing. [part]: how far something is, 0 to 1.
  * [on]: chosen. [down]: a controller presses it right now, a finger shows by itself.
  */
 @Composable
 fun BigButton(
     words: String, on: Boolean, press: (() -> Unit)?, modifier: Modifier = Modifier, note: String = "", down: Boolean = false,
-    part: Float? = null, high: Int = 80, hold: (() -> Unit)? = null
+    part: Float? = null, high: Int = 80, hold: (() -> Unit)? = null, brief: String = ""
 ) {
     val look = LocalSkin.current
     val art = look.skin.button
@@ -56,18 +57,33 @@ fun BigButton(
     val wide by fading(on, 220)
     val density = LocalDensity.current
     val pad = { n: Float? -> n?.let { (density.length(it, plain, look) / density.density).dp } ?: 28.dp }
-    Row(
+    Box(
         modifier.fillMaxWidth().height(LocalUnits.current.tall(high).dp).tap(finger, press, hold)
             .drawBehind {
                 ground(look, plain, chosen, ink, on, held, see, wide)
                 part?.let { bar(it, ink) }
             }
             .padding(start = pad(plain.padLeft), end = pad(plain.padRight)),
-        horizontalArrangement = Arrangement.spacedBy(16.dp, if (art.left) Alignment.Start else Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Words(words, Modifier.weight(1f, fill = art.left), Letter.BUTTON, ink, lines = 2, align = if (art.left) TextAlign.Start else TextAlign.Center)
-        if (note.isNotEmpty()) Words(note, letter = Letter.NOTE, ink = if (on) chosen.note ?: ink else plain.note ?: colours.dim, lines = 1, even = true)
+        Alignment.Center
+    ) { OneLine(words, listOf(note, brief).filter { it.isNotEmpty() }, ink, if (on) chosen.note ?: ink else plain.note ?: colours.dim, art.left) }
+}
+
+/** The words of a button, and beside them the first of the [notes] that has room there. Words that are too long by themselves take two lines. */
+@Composable
+private fun OneLine(words: String, notes: List<String>, ink: Color, quiet: Color, left: Boolean) = Layout({
+    Words(words, letter = Letter.BUTTON, ink = ink, lines = 2, align = if (left) TextAlign.Start else TextAlign.Center)
+    for (n in notes) Words(n, letter = Letter.NOTE, ink = quiet, lines = 1, even = true)
+}) { all, room ->
+    val gap = 16.dp.roundToPx()
+    val wide = all[0].maxIntrinsicWidth(Constraints.Infinity) + gap
+    val note = all.drop(1).firstOrNull { wide + it.maxIntrinsicWidth(Constraints.Infinity) <= room.maxWidth }?.measure(Constraints())
+    val beside = if (note == null) 0 else gap + note.width
+    val text = all[0].measure(Constraints(maxWidth = room.maxWidth - beside))
+    val high = maxOf(text.height, note?.height ?: 0)
+    layout(room.maxWidth, high) {
+        val from = if (left) 0 else (room.maxWidth - text.width - beside) / 2
+        text.place(from, (high - text.height) / 2)
+        note?.place(if (left) room.maxWidth - note.width else from + text.width + gap, (high - note.height) / 2)
     }
 }
 

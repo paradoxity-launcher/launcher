@@ -290,6 +290,21 @@ fn art_and_progress_are_edited_in_place() {
     assert!(vfs.verify_integrity().is_ok());
 }
 
+/// A word that gets lost on its way into the pack is looked for on a phone, hours later.
+#[test]
+fn what_port_json_says_arrives_or_is_reported() {
+    let dir = tempdir().unwrap();
+    let src = dir.path().join("src");
+    write(&src, "port.json", br##"{"id": "g", "title": "G", "skin": "look", "makes_skin": true, "start_seconds": 90, "make_skin": true, "$note": "for us"}"##);
+    write(&src, "look/skin.json", br##"{"format": 1, "partial": true}"##);
+    let out = dir.path().join("g.paradox");
+    let report = pack_directory(&src, &out, &PackOptions::default()).unwrap();
+    assert_eq!(report.unknown, ["make_skin"]);
+    let (_, meta) = ParadoxVfs::read_quick_meta(&out).unwrap();
+    assert!(meta.makes_skin);
+    assert_eq!((meta.skin.as_str(), meta.start_seconds), ("look", 90));
+}
+
 #[test]
 fn launch_config_lookup() {
     let json = r#"{"button_layout":"nintendo","button_layout_id":2,"confirm_swapped":false,

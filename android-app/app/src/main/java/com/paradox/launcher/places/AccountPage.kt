@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.paradox.launcher.account.AccountButton
 import com.paradox.launcher.account.AccountFlow
 import com.paradox.launcher.account.AccountStep
+import com.paradox.launcher.account.NameAnswer
 import com.paradox.launcher.account.ParadoxId
 import com.paradox.launcher.parts.Act
 import com.paradox.launcher.parts.BigButton
@@ -29,8 +30,8 @@ import com.paradox.launcher.parts.Words
 import com.paradox.launcher.parts.foldable
 import com.paradox.launcher.skin.LocalSkin
 
-/** A new account: a name, the file that is the only key to it, and that it worked. The rules are in [AccountFlow]. [friend]: the player wants to add one now. */
-class AccountPage(around: Around, private val flow: AccountFlow, private val friend: () -> Unit) : Page(around) {
+/** A new account: a name, the file that is the only key to it, and that it worked. The rules are in [AccountFlow]. [why]: what is wrong with the name they have. [friend]: the player wants to add one now. */
+class AccountPage(around: Around, private val flow: AccountFlow, private val why: String = "", private val friend: () -> Unit) : Page(around) {
     private val st get() = flow.state
     override val name get() = "account"
     override val title get() = when (st.step) {
@@ -81,8 +82,15 @@ class AccountPage(around: Around, private val flow: AccountFlow, private val fri
         val dim = LocalSkin.current.skin.colours.dim
         when (st.step) {
             AccountStep.NAME -> {
-                Words(if (st.renames) "This is no new account: your saves, friends and achievements stay. You only get a new file." else "Friends find you with it. No email, no password.", align = align)
-                if (st.problem.isEmpty()) Words("If someone else has it already, you can choose another one.", ink = dim, align = align)
+                if (st.renames && why.isNotEmpty() && st.answer == null && !st.looks) Words(why, letter = Letter.STRONG, align = align)
+                Words(if (st.renames) "This is no new account: your saves, friends and achievements stay. Nobody else gets your old name for a month." else "Friends find you with it. No email, no password.", align = align)
+                if (st.problem.isEmpty()) Words(when {
+                    st.looks -> "Looking whether @${st.name} is free."
+                    st.answer == NameAnswer.FREE -> "@${st.name} is free."
+                    st.answer == NameAnswer.WAITS -> "@${st.name} is kept back. Give it to this device in your server's window afterwards."
+                    st.answer == NameAnswer.UNKNOWN || st.answer == NameAnswer.LATER -> "It can't be looked up right now." + if (st.renames) "" else " If someone else has it, you can take another one later."
+                    else -> "Every name is there only once. You see at once whether yours is free."
+                }, ink = dim, align = align)
             }
             AccountStep.SAVE -> {
                 Words("This is the only key to your account.", letter = Letter.STRONG, align = align)
@@ -101,7 +109,7 @@ class AccountPage(around: Around, private val flow: AccountFlow, private val fri
             AccountButton.CONTINUE -> "Continue" to ""
             AccountButton.HAVE_FILE -> "I already have an ID file" to ""
             AccountButton.SAVE_FILE -> if (st.saved) "Save another copy" to "Saved" else "Save the file" to ""
-            AccountButton.TICK -> "I have a backup" to if (st.ticked) "Yes" else "No"
+            AccountButton.TICK -> "I have a backup" to if (st.ticked) "Yes" else ""
             AccountButton.DONE -> "Done" to ""
             AccountButton.FRIEND -> "Add a friend" to ""
         }
