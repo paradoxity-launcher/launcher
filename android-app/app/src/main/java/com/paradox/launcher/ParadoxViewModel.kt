@@ -1639,8 +1639,8 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
                 ))
             }
             result.onSuccess { r ->
-                val what = if (installedFile != null) "updated" else "downloaded"
-                showBanner("${offer.entry.title} $what: ${formatByteSize(r.downloaded)} downloaded, ${formatByteSize(r.reused)} reused.")
+                showBanner(if (installedFile == null) "${offer.entry.title} is in your games."
+                    else "${offer.entry.title} is up to date." + if (r.reused > r.downloaded) " Only ${formatByteSize(r.downloaded)} had to load." else "")
             }.onFailure { e ->
                 val wasPausedForPlay = e is UpdateCancelled && pausedForPlay
                 if (!wasPausedForPlay && resumeAfterPlay == gameId) {
@@ -1709,8 +1709,8 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     private fun copySheet(g: GameEntry): Sheet {
         val spec = runCatching { JSONObject(g.requiresCopy) }.getOrDefault(JSONObject())
         val page = spec.optString("page").takeIf { it.startsWith("https://") }
-        val first = _uiState.value.copyTroubles[g.id]?.let { "The last one doesn't fit. $it" } ?: "Its files belong to the people who made them, so they aren't in this download."
-        return Sheet("${g.title} needs your own copy", "$first On a PC with ${g.copyName}, the program Paradox Packer makes one file out of them. Bring that file here.", listOfNotNull(
+        val first = _uiState.value.copyTroubles[g.id]?.let { "The last one doesn't fit. $it" } ?: "Its files aren't ours to give."
+        return Sheet("${g.title} needs your own copy", "$first Paradox Packer, a program for your PC, makes one file out of your ${g.copyName}. Bring it here.", listOfNotNull(
             SheetRow("file", "Choose the file", "${GpackReader.dataName(g.id)}.data.paradox" + spec.optLong("bytes").let { if (it > 0) ", about ${formatByteSize(it)}" else "" }) { emit(LauncherEvent.PickDisc(g.id)) },
             SheetRow("look", "Look in my folders", "If you have copied it to the games folder yourself.") { rescanLibrary() },
             page?.let { SheetRow("page", "Get Paradox Packer", it.removePrefix("https://")) { openLink(it) } },
@@ -2019,8 +2019,8 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
                     resumable = if (canResume) s.updates.resumable + entry.id else s.updates.resumable - entry.id
                 ))
             }
-            result.onSuccess { r ->
-                showBanner("${entry.title} ${entry.version} downloaded: ${formatByteSize(r.downloaded)} downloaded, ${formatByteSize(r.reused)} reused.")
+            result.onSuccess {
+                showBanner("${entry.title} ${entry.version} is loaded. Android asks before it is installed.")
                 installLauncher()
             }.onFailure { e ->
                 showBanner(if (e is UpdateCancelled) "Download paused. It goes on where it stopped." else "Launcher not updated. ${Trouble.why(e)}")

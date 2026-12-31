@@ -154,6 +154,7 @@ class HomePagesTest {
         assertEquals("Coming soon", pages[2].says()); assertEquals("We are still working on it. It shows up here by itself.", pages[2].reason())
         assertFalse(pages[2].here); assertEquals("All games, 1 | Friends | Add a game | Settings", pages.last().says())
         assertEquals("its own words go first", "Three days.", HomePages.of(ParadoxUiState(allGames = listOf(soon.copy(synopsis = "Three days."))))[0].reason())
+        assertEquals("also before Paradox may use the folder: there is nothing to load", "Coming soon", HomePages.of(ParadoxUiState(allGames = listOf(soon), storageMissing = true))[0].says())
         val many = (1..9).map { remote.copy(id = "g$it", title = "Game $it") }
         assertEquals("the row stays short", 6 + 1, HomePages.of(ParadoxUiState(allGames = many)).size)
     }

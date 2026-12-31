@@ -73,8 +73,8 @@ internal class SceneMaker(private val units: Units, private val size: IntSize, p
         canvas.drawColor((if (own) ground else floor).toArgb())
         val home = look.skin.home
         var soft: Bitmap? = null
-        // The colour of the game: the one of its look, also of one that has no pictures, or the one the game names itself.
-        val colour = if (page.own) null else if (!own && look.id != Look.HOUSE.id) look.skin.colours.mark else page.colour.takeIf { it != 0 }?.let { androidx.compose.ui.graphics.Color(it) }
+        // The colour of the game: the one it names itself, or the one of its look. A partial look has no colour of its own, only signs.
+        val colour = if (page.own) null else page.colour.takeIf { it != 0 }?.let { androidx.compose.ui.graphics.Color(it) } ?: if (!own && look.id != Look.HOUSE.id) look.skin.colours.mark else null
         val figure = when {
             page.own -> mark()
             !page.dressed -> { colour?.let { light(canvas, it) }; cover(page, colour) }

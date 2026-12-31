@@ -180,7 +180,7 @@ data class CoverScene(val back: String?, val logo: String?, val figure: String?,
                 h.logoInBack != null -> if (h.logoInBack.a + h.logoInBack.c / 2 > 640) 0f else 1f
                 else -> h.keep
             }
-            return CoverScene(look.file(h.back)?.path, look.file(h.logo)?.path, look.file(f?.file)?.path, f?.let { Rect(it.x, it.y, it.x + it.wide, it.y + it.high) } ?: Rect.Zero, keep, c.floor, c.mark, c.ink, look.skin.pixel)
+            return CoverScene(look.file(h.back)?.path, look.file(h.logo)?.path, look.file(f?.file)?.path, f?.let { Rect(it.x, it.y, it.x + it.wide, it.y + it.high) } ?: Rect.Zero, keep, c.floor, if (colour != 0) Color(colour) else c.mark, c.ink, look.skin.pixel)
         }
     }
 }

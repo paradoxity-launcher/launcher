@@ -4,8 +4,6 @@ The newest version is on top. What changed in a game stands in [its own project]
 
 ## 0.3.0
 
-On its way, not out yet.
-
 **A new look**
 - One game is the whole screen. Left and right change the game, and with it the menu, the frames, the letters, the signs, the sounds and the music.
 - A launcher without a game has a look of its own. Themes, tiles and the old pages are gone.
@@ -27,7 +25,6 @@ On its way, not out yet.
 **Playing together**
 - Friends by @name, invitations in the corner, visits to a friend's running game.
 - Playing together needs the newest version of launcher and game. A running game is never interrupted.
-- Friends, playing together and the cloud are built in and begin when our server opens. Everything else works without it.
 
 **Graphics**
 - Fourteen open drivers and your own files. "Find the best driver" tries what fits your device, looks at the picture, and measures.

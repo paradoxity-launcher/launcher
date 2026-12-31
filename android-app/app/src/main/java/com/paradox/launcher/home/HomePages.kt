@@ -115,7 +115,7 @@ object HomePages {
         val mine = inRow(games, st.updates)
         val row = mine + offered(games, mine)
         // Nobody can load anything before the launcher may use the folder of the games. So that comes first.
-        val pages = row.map { if (st.storageMissing && it.remote) shown(it, st) else game(it, st, word(it)) }
+        val pages = row.map { if (st.storageMissing && it.remote && !it.soon) shown(it, st) else game(it, st, word(it)) }
         val more = if (mine.any { !it.remote }) emptyList() else st.showcase.filter { s -> row.none { it.id == s.id || it.title.equals(s.title, ignoreCase = true) } }.map { shown(it, st) }
         return pages + more + own(st, mine.size)
     }
