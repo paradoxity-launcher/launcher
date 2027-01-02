@@ -144,6 +144,10 @@ typedef struct AuroraHostApi {
     /* Returns an acquired Android ANativeWindow. Release it with ANativeWindow_release. */
     void* (*get_native_window)(void);
     int32_t (*poll_gamepad)(int32_t port, AuroraGamepadState* out);
+    /* Android's levels, 6 is an error. When the game can't start: log why as an error, then return something other than 0
+     * from its entry before the first picture. The player reads "could not start" instead of "closed too early", and the
+     * last error is in their report. Begin it with "Not started: " and they read the sentence itself. What follows on a
+     * second line is the exact cause, shown small below it. */
     void (*log)(int32_t level, const char* msg);
     void (*report_frame)(void);
     void (*request_exit)(int32_t code);

@@ -32,8 +32,8 @@ interface MultiplayerHost {
     val profiles: Boolean get() = true
     /** How far the player is in a game: "12 of 40". Empty when that isn't known here. */
     fun progress(game: String): String = ""
-    /** What keeps the player from joining, in a sentence, or null. */
-    fun missing(p: Person): String? = if (p.game?.id.isNullOrEmpty()) "You don't have this game." else null
+    /** What keeps the player from joining a person in [game], in a sentence, or null. */
+    fun missing(p: Person, game: GameRef? = p.game): String? = if (game?.id.isNullOrEmpty()) "You don't have this game." else null
     /** Not the newest version of this game or of the launcher: nobody can be joined or invited before the update. Never over a running game, which goes on as it is. */
     fun behind(game: String): Behind? = null
     /** The way to that update, or null where there is none: over a running game. */
@@ -45,7 +45,7 @@ interface MultiplayerHost {
 
 /**
  * Everything about playing with others, without its pages: the lists about a person, who can be invited, how a friend is added.
- * Joining always asks once more, with "Stay here" selected.
+ * Joining always asks once more, with "Stay here" selected. An invite is a question already: its yes counts at once, unless a running game would close for it.
  */
 class MultiplayerController(
     private val network: () -> NetworkService, /** Null: a game for one. */ val players: PlayersController?, private val sheets: SheetController, private val sounds: UiSounds,
@@ -66,11 +66,15 @@ class MultiplayerController(
         s.requests.any { it.name == p.name } -> "Wants to be friends"
         s.inviteOf(p.name) != null -> "Invites you to ${s.inviteOf(p.name)!!.game.title}"
         sharesGame(p) -> "You play together"
+        s.isComing(p.name) != null -> "On the way to ${s.isComing(p.name)!!.game.title}"
         else -> p.doing
     }
 
     fun joinable(p: Person) = p.being == Being.PLAYING && p.free > 0 && !sharesGame(p)
     fun places(p: Person): String = when (p.free) { 0 -> "Full"; 1 -> "One place free"; else -> "${p.free} places free" }
+
+    /** Somebody a list can be opened about. */
+    fun knows(name: String) = social.person(name) != null
 
     // ---- One person --------------------------------------------------------------------------
 
@@ -86,11 +90,15 @@ class MultiplayerController(
                 add(SheetRow("accept", "Accept", "You see each other from then on.") { sounds.play(Sfx.DONE); send { accept(p.name) } })
                 add(SheetRow("decline", "Decline", "@${p.name} is not told.") { send { decline(p.name) } })
             } else {
-                val late = (if (joinable(p)) p.game?.id else host.here?.id?.takeIf { there && !sharesGame(p) })?.let(host::behind)
-                if (joinable(p)) (late?.first() ?: host.missing(p)).let { why -> add(SheetRow("join", "Join game", why ?: s.inviteOf(p.name)?.let { "@${p.name} invites you to ${it.game.title}." } ?: "${p.game?.title}, ${places(p).replaceFirstChar(Char::lowercase)}.", stays = true, enabled = why == null) { askToJoin(p) }) }
+                val i = s.inviteOf(p.name)
+                val late = (when { i != null -> i.game.id; joinable(p) -> p.game?.id; else -> host.here?.id?.takeIf { there && !sharesGame(p) } })?.let(host::behind)
+                if (i != null) {
+                    add(yes(p, i, s, late))
+                    add(SheetRow("notnow", "Not now", if (s.takes) "@${p.name} is told." else "The invite goes away.") { send { notNow(p.name) } })
+                } else if (s.goesTo(p.name)) add(SheetRow("notnow", "Not now", "You said yes. @${p.name} is told that you don't come.") { send { notNow(p.name) } })
+                else if (joinable(p)) (late?.first() ?: host.missing(p)).let { why -> add(SheetRow("join", "Join game", why ?: s.inviteOf(p.name)?.let { "@${p.name} invites you to ${it.game.title}." } ?: "${p.game?.title}, ${places(p).replaceFirstChar(Char::lowercase)}.", stays = true, enabled = why == null) { askToJoin(p) }) }
                 else if (there && !sharesGame(p)) host.here?.let { g -> add(inviteRow(p, g, s)) }
                 late?.let(host::updater)?.let { go -> add(SheetRow("update", "Update ${late.title}", "Playing with others needs the newest version.") { go() }) }
-                if (s.inviteOf(p.name) != null) add(SheetRow("notnow", "Not now", "The invite goes away.") { send { notNow(p.name) } })
                 if (there) add(SheetRow("message", "Message", "Ready-made ones.", stays = true) { message(p.name) })
                 if (host.profiles) add(SheetRow("profile", "Profile", if (p.achievements > 0) "${p.achievements}\u00a0achievements." else "", stays = true) { profile(p.name) })
             }
@@ -98,8 +106,24 @@ class MultiplayerController(
         }, guardMs = GUARD_MS, face = p.mark)
     }
 
+    /** Yes to an invite. Their game doesn't have to run yet: then it starts on both devices, and the two find each other. */
+    private fun yes(p: Person, i: Invite, s: Social, late: Behind?): SheetRow {
+        val ready = joinable(p) && p.game?.id == i.game.id
+        val no = late?.first() ?: host.missing(p, i.game) ?: if (ready || s.takes) null else "@${p.name} is not in the game yet."
+        return SheetRow("come", "Accept", no ?: when {
+            ready -> "You play in @${p.name}'s game."
+            p.being == Being.PLAYING -> "@${p.name} is still in another game. You wait for them."
+            else -> "The game starts for both of you."
+        }, enabled = no == null) { if (host.running == null) go(p, i.game, yes = true) else askToJoin(p, i) }
+    }
+
+    private fun go(p: Person, game: GameRef, yes: Boolean) {
+        scope.launch { network().run { if (yes && state.value.takes) come(p.name) else join(p.name) }?.let(host::say) ?: host.start(game, p.name) }
+    }
+
     private fun inviteRow(p: Person, g: GameRef, s: Social): SheetRow = (p.name in s.invited).let { done ->
         val late = host.behind(g.id)
+        if (done && s.takes) SheetRow("back:${p.name}", "Take the invite back", if (s.isComing(p.name) == null) "@${p.name} has not answered yet." else "@${p.name} said yes and is on the way.") { send { takeBack(p.name) } } else
         SheetRow("invite:${p.name}", "Invite", if (done) "Waiting for an answer." else late?.first() ?: "To ${g.title}. They get a small message.", value = if (done) "Invited" else "", enabled = !done && late == null) { send { invite(p.name, g) } }
     }
 
@@ -138,8 +162,8 @@ class MultiplayerController(
         }, face = p.mark)
     }
 
-    private fun askToJoin(p: Person) {
-        val game = p.game ?: return
+    private fun askToJoin(p: Person, i: Invite? = null) {
+        val game = i?.game ?: p.game ?: return
         val closes = host.running
         sheets.open {
             Sheet("Join @${p.name}?", when (closes?.id) {
@@ -148,9 +172,7 @@ class MultiplayerController(
                 else -> "${closes.title} will close. Save in the game first."
             }, listOf(
                 SheetRow("stay", "Stay here", "Nothing changes.") {},
-                SheetRow("join", "Join game", "${game.title}, ${p.places - p.free} of ${p.places} players") {
-                    scope.launch { network().join(p.name)?.let(host::say) ?: host.start(game, p.name) }
-                }
+                SheetRow("join", "Join game", if (joinable(p) && p.game?.id == game.id) "${game.title}, ${p.places - p.free} of ${p.places} players" else game.title) { go(p, game, yes = i != null) }
             ), start = 0, guardMs = GUARD_MS, question = true)
         }
     }

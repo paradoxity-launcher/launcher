@@ -197,9 +197,10 @@ class PeopleLook : PagesLookBase() {
 
     @Test fun anAccount() {
         val wrong = ArrayList<String>()
-        for (screen in Screen.all) {
-            val host = Host(); var friend = 0; val page = AccountPage(around(), AccountFlow(host)) { friend++ }; val shown = show(page, screen)
-            fun see(name: String) { shown.play(260); wrong += shown.look("account_$name", page) }
+        // A finger needs taller buttons, and a game's letters can be taller too: all of it has to fit on every screen in every look.
+        for ((which, screen, look) in Screen.all.map { Triple("account", it, plain) } + listOf(Screen.HANDHELD, Screen.SQUARE, Screen.BIG_LETTERS, Screen.TV).map { Triple("account_dressed", it, dressed) } + Triple("account", Screen.HANDHELD, plain)) {
+            val host = Host(); var friend = 0; val page = AccountPage(around(look), AccountFlow(host)) { friend++ }; val shown = show(page, screen)
+            fun see(name: String) { shown.play(260); wrong += shown.look("${which}_$name", page) }
             fun press(words: String) = shown.words(words).let { (x, y) -> shown.tap(x, y); shown.play(200) }
             see("1"); press("I already have an ID file"); see("1_wrong")
             host.typed = wide; host.says = NameAnswer.TAKEN; press("Type a name"); see("1_taken"); assertFalse("no way on with a name that somebody has", shown.said("Continue"))

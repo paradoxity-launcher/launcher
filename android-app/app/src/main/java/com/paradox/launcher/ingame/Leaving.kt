@@ -14,8 +14,8 @@ import com.paradox.launcher.social.MultiplayerController
  * game's look. A second press right after the first one doesn't count.
  */
 internal object Leaving {
-    private fun ask(title: String, text: String, vararg rows: SheetRow?, lines: List<SheetLine> = emptyList()) =
-        Sheet(title, text, rows.filterNotNull(), guardMs = MultiplayerController.GUARD_MS, question = true, lines = lines)
+    private fun ask(title: String, text: String, vararg rows: SheetRow?, lines: List<SheetLine> = emptyList(), exact: List<String> = emptyList()) =
+        Sheet(title, text, rows.filterNotNull(), guardMs = MultiplayerController.GUARD_MS, question = true, lines = lines, exact = exact)
 
     /** The end of a session: how long it was, what was earned in it, and what comes next. */
     fun end(minutes: Int, won: List<AchievementItem>, next: AchievementItem?, guest: String, waits: Boolean, home: () -> Unit, stay: () -> Unit, again: () -> Unit) = ask(
@@ -53,8 +53,8 @@ internal object Leaving {
         if (host != null) "@$host plays on. You can join again." else if (began) "The game closes. What you saved in it stays." else "You have not played yet, so nothing is lost.",
         SheetRow("stay", if (host == null) "Keep loading" else "Keep joining", stays = true) { stay() }, SheetRow("stop", "Stop") { stop() })
 
-    fun failed(game: String, why: String, back: () -> Unit, copy: () -> Unit) = ask("$game could not start", why,
-        SheetRow("back", "Back") { back() }, SheetRow("copy", "Copy the details", "For whoever helps you.", stays = true) { copy() })
+    fun failed(game: String, why: String, back: () -> Unit, report: () -> Unit, copy: () -> Unit, exact: List<String> = emptyList()) = ask("$game could not start", why,
+        SheetRow("back", "Back") { back() }, SheetRow("report", "Report the problem", "Puts what happened into one file you can share.") { report() }, SheetRow("copy", "Copy the details", "For whoever helps you.", stays = true) { copy() }, exact = exact)
 
     /** A visit has ended, but not by this player. [again]: trying once more can help. */
     fun out(host: String, why: String, back: () -> Unit, again: (() -> Unit)?) = ask("You are out of @$host's game", why,

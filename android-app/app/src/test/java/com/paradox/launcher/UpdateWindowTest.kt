@@ -95,7 +95,7 @@ class UpdateWindowTest {
         assertEquals("Waits for its turn | 45 MB", of(game, UpdatesState(running = "h", waiting = listOf("g")))); assertEquals("Paused | 45 MB", of(game, UpdatesState(resumable = setOf("g"))))
         assertEquals("Not updated. No connection. | 45 MB", of(game, UpdatesState(resumable = setOf("g"), troubles = mapOf("g" to "No connection."))))
         assertEquals("Starting | ", of(game, UpdatesState(running = "g")))
-        assertEquals("20 MB of 45 MB, 5 MB/s, 6 s | 44 %", of(game, UpdatesState(running = "g", progress = UpdateProgress(UpdatePhase.DOWNLOADING, 20L shl 20, 45L shl 20, 5L shl 20))))
+        assertEquals("20 MB of 45 MB, 5 MB/\u2060s, 6 s | 44 %", of(game, UpdatesState(running = "g", progress = UpdateProgress(UpdatePhase.DOWNLOADING, 20L shl 20, 45L shl 20, 5L shl 20))))
         assertEquals("Downloaded, not installed yet | 0.3", of(launcher, UpdatesState(launcherReady = true))); assertEquals("Android installs it | 0.3", of(launcher, UpdatesState(launcherReady = true, installing = true)))
         assertEquals("nobody knows which version is here", "Version 1.1 | 45 MB", of(game.copy(from = "")))
     }

@@ -21,4 +21,6 @@ class NoNetwork : NetworkService {
     override suspend fun unfriend(name: String) = no
     override suspend fun forget() = false
     override suspend fun join(name: String): String? = no
+    override suspend fun come(name: String): String? = no
+    override suspend fun takeBack(name: String) = no
 }

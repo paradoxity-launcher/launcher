@@ -6,6 +6,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import com.paradox.launcher.model.GpuDriverEntry
+import com.paradox.launcher.library.Unpacked
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
@@ -191,13 +192,24 @@ class DriverManager(private val context: Context) {
             .put("gameId", gameId)
             .put("driverId", driverId)
             .put("timestamp", System.currentTimeMillis())
+            .put("free", ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(it) }.availMem / 1_048_576)
         crashLockFile.writeText(payload.toString())
     }
 
-    /** The player was told why it did not start, so nobody has to tell them again that it did not. */
-    fun toldWhy() {
-        if (!crashLockFile.isFile) return
-        runCatching { crashLockFile.writeText(JSONObject(crashLockFile.readText()).put("told", true).toString()) }
+    /** The player was told why it did not start, so nobody has to tell them again that it did not. [report]: they want to send a report. */
+    fun toldWhy(report: Boolean = false) = note { put("told", true).put("report", report) }
+
+    /** Its first picture is there: nothing was wrong with the start. From now on it is a game somebody plays. */
+    fun pictured() = note { put("seen", true) }
+
+    /** The player went to another app while the game runs, or came back. */
+    fun away(now: Boolean) = note { put("away", now) }
+
+    /** The game's process ends itself now, in order. Android writes that down like a kill, which says nothing about the game. */
+    fun endsInOrder() = note { put("order", true) }
+
+    private fun note(more: JSONObject.() -> JSONObject) {
+        if (crashLockFile.isFile) runCatching { crashLockFile.writeText(JSONObject(crashLockFile.readText()).more().toString()) }
     }
 
     fun clearBootingMark() {
@@ -205,9 +217,9 @@ class DriverManager(private val context: Context) {
     }
 
     /**
-     * The previous `:port_runner` launch never showed a frame: it crashed, failed or quit before
-     * its first picture, on whatever device and driver. The mark is only cleared once a frame
-     * is presented (PortRunnerActivity) or when the player stopped the start, so any other ending counts.
+     * How the last game in `:port_runner` ended. Without [BootCrash.seen] it never showed a frame: it crashed, failed or quit
+     * before its first picture, on whatever device and driver. With it, somebody played. When the player stopped the start
+     * there is no mark, and a game that was left has [BootCrash.order].
      * Returns what it was and clears the mark; null while the runner is still alive.
      */
     fun consumeBootCrash(): BootCrash? {
@@ -215,8 +227,13 @@ class DriverManager(private val context: Context) {
         val text = runCatching { crashLockFile.readText() }.getOrNull()
         crashLockFile.delete()
         val json = text?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
-        return BootCrash(json.optString("gameId"), json.optString("driverId"), json.optBoolean("told"))
+        return BootCrash(json.optString("gameId"), json.optString("driverId"), json.optBoolean("told"), json.optLong("timestamp"), json.optBoolean("order"), json.optBoolean("report"), json.optBoolean("seen"), json.optBoolean("away"), json.optLong("free"), lastWords(json.optString("gameId"), json.optLong("timestamp")))
     }
+
+    /** What the game said last before it was gone: the native host writes it down at once. */
+    private fun lastWords(gameId: String, since: Long): String = runCatching {
+        File(Unpacked(context).of(gameId), "last_words.txt").takeIf { it.isFile && it.lastModified() >= since - 2000 }?.readText()?.trim()
+    }.getOrNull().orEmpty()
 
     fun runnerAlive(): Boolean {
         val am = context.getSystemService(ActivityManager::class.java) ?: return false
@@ -224,5 +241,9 @@ class DriverManager(private val context: Context) {
     }
 }
 
-/** A start that ended before its first picture. [told]: the player knows why. */
-data class BootCrash(val game: String, val driver: String, val told: Boolean)
+/**
+ * The last game's end. [told]: the player knows why. [at]: when it began. [order]: its process ended itself. [report]: the player wants to
+ * send a report. [seen]: it had shown its first picture. [away]: the player was in another app.
+ * [free]: the free memory when it began, in MB. [words]: the last error the game itself spoke of.
+ */
+data class BootCrash(val game: String, val driver: String, val told: Boolean, val at: Long = 0, val order: Boolean = false, val report: Boolean = false, val seen: Boolean = false, val away: Boolean = false, val free: Long = 0, val words: String = "")

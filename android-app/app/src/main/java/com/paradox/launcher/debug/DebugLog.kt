@@ -10,6 +10,7 @@ import android.os.PowerManager
 import com.paradox.launcher.BuildConfig
 import com.paradox.launcher.model.GameEntry
 import com.paradox.launcher.model.HardwareCapabilities
+import com.paradox.launcher.play.EarlyEnd
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -128,6 +129,7 @@ object DebugLog {
                 }
             }
             dir(ctx).listFiles()?.sortedBy { it.name }?.forEach { f -> put("sessions/${f.name}", f.readBytes()) }
+            for (g in games.filter { !it.remote }) for ((i, f) in CrashFiles.of(ctx, g).withIndex()) runCatching { put("games/${g.id}/$i-${f.name}", CrashFiles.end(f)) }
         }
         return zip
     }
@@ -205,6 +207,22 @@ object DebugLog {
         append("Tier: ${c.detectedTier}")
     }
 
+    /**
+     * How the game's process ended that was started at [since]. Android writes it down a moment later, and before Android 11 not at all.
+     * [within]: only when it is no longer ago than that, in milliseconds.
+     */
+    fun gameEnd(ctx: Context, since: Long, within: Long = Long.MAX_VALUE): EarlyEnd {
+        if (Build.VERSION.SDK_INT < 30) return EarlyEnd(EarlyEnd.Kind.UNKNOWN)
+        val am = ctx.getSystemService(ActivityManager::class.java)
+        repeat(8) { n ->
+            val e = runCatching { am?.getHistoricalProcessExitReasons(ctx.packageName, 0, 8) }.getOrNull().orEmpty()
+                .firstOrNull { it.processName.endsWith(":port_runner") && it.timestamp >= since }
+            if (e != null) return if (System.currentTimeMillis() - e.timestamp > within) EarlyEnd(EarlyEnd.Kind.UNKNOWN) else EarlyEnd.of(e.reason, e.status, ActivityManager.isLowMemoryKillReportSupported())
+            if (n < 7) Thread.sleep(150)
+        }
+        return EarlyEnd(EarlyEnd.Kind.UNKNOWN)
+    }
+
     /** The newest crash, ANR or low-memory kill the system recorded, or "". */
     fun lastCrash(ctx: Context): String {
         if (Build.VERSION.SDK_INT < 30) return ""
@@ -216,7 +234,7 @@ object DebugLog {
         return "${fmt.format(Date(e.timestamp))} ${e.processName}: ${reason(e.reason)} (status ${e.status}) ${e.description.orEmpty()}".take(600)
     }
 
-    private fun reason(r: Int) = when (r) {
+    internal fun reason(r: Int) = when (r) {
         ApplicationExitInfo.REASON_CRASH -> "java-crash"
         ApplicationExitInfo.REASON_CRASH_NATIVE -> "native-crash"
         ApplicationExitInfo.REASON_ANR -> "anr"

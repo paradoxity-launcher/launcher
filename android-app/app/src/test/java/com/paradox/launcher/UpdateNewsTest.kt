@@ -9,10 +9,12 @@ import com.paradox.launcher.model.GpackProfileKind
 import com.paradox.launcher.runner.GameButtons
 import com.paradox.launcher.update.AutoUpdate
 import com.paradox.launcher.update.Behind
+import com.paradox.launcher.update.Catalog
 import com.paradox.launcher.update.CatalogEntry
 import com.paradox.launcher.update.FeedClient
 import com.paradox.launcher.update.GameUpdate
 import com.paradox.launcher.update.LauncherOffer
+import com.paradox.launcher.update.News
 import com.paradox.launcher.update.Release
 import com.paradox.launcher.update.UpdateNews
 import com.paradox.launcher.update.UpdatesState
@@ -63,6 +65,47 @@ class UpdateNewsTest {
         assertTrue("a version that was taken back is replaced, whatever its number", offered("bbbbbbbbbbbbbbbbffff", "4"))
         assertFalse(offered("ffffffffffffffffffff", "1.37.0-android.18", now = "1.37.0-android.17", of = "")); assertTrue(offered("ffffffffffffffffffff", "1.9", now = "1.10", of = ""))
         assertTrue("without a number nobody can say", offered("ffffffffffffffffffff", "new"))
+    }
+
+    /** The list has the small version that asks for a disc, and the player has one file with everything in it. */
+    @Test fun aCompleteGameKeepsItsGameWhenOursGetsNewer() {
+        val small = entry("g", history = history).copy(disc = "RB9E52", version = "3"); val list = Catalog(3, emptyList(), listOf(small))
+        fun here(build: String = "ffffffffffffffffffff", version: String = "1", why: String = "", disc: String = "") =
+            game("g").copy(archivePath = "g.paradox", build = build, version = version, refusal = why, requiresDisc = disc)
+        fun state(g: GameEntry, of: Catalog = list) = UpdatesState(catalog = of, available = UpdatesState.offers(of, listOf(g)))
+
+        for (g in listOf(here(), here(build = ""), here(version = "3"), here(why = "nobody signed it"), here(version = "4", why = "nobody signed it"))) state(g).run {
+            assertTrue("its file is not overwritten", available.single().part); assertEquals("nothing of it is known, so all of ours loads", small.size, available.single().downloadBytes)
+            val waits = g.refusal.isBlank() && g.version == "3"
+            assertEquals("it comes by itself when the file is an earlier version or can't be played", if (waits) emptyList() else listOf("g"), AutoUpdate.of(this, emptySet()))
+            assertEquals("not again when the game in that file didn't fit", emptyList<String>(), AutoUpdate.of(this, setOf(AutoUpdate.mark(available.single())))); assertEquals(Behind("g", small.title), behind("g")); assertEquals(1, gameUpdateCount)
+        }
+        assertEquals("a damaged file has no game to take", emptyList<String>(), AutoUpdate.of(state(here(why = "it is damaged").copy(broken = com.paradox.launcher.model.Broken.GAME)), emptySet()))
+        assertEquals("tried before it is out", 0, state(here(version = "4")).available.size)
+
+        // Everybody else gets what they always got.
+        assertFalse(state(here(disc = "{\"id\":\"RB9E52\"}")).available.single().part)
+        assertFalse("one of ours, whatever it says about itself", state(here(build = "bbbbbbbbbbbbbbbbffff")).available.single().part)
+        assertFalse("the new one is complete, too", state(here(), list.copy(entries = listOf(small.copy(disc = "")))).available.single().part)
+    }
+
+    /** A game that runs never stops because of an update nobody asked for. */
+    @Test fun whatNeedsAnotherDiscOrCopyWaitsForThePlayer() {
+        val e = entry("g", history = history); val old = game("g").copy(archivePath = "g.paradox", build = "bbbbbbbbbbbbbbbbffff")
+        fun alone(e: CatalogEntry, mine: GameEntry) = AutoUpdate.of(UpdatesState(available = listOf(GameUpdate(e, mine, 5))), emptySet()) == listOf("g")
+        val disc = old.copy(requiresDisc = "{\"id\":\"RB9E52\",\"title\":\"T\"}"); val copy = old.copy(requiresCopy = "{\"title\":\"Craft 1\",\"of\":\"aa\"}")
+        assertTrue(alone(e, old)); assertTrue(alone(e.copy(disc = "RB9E52"), disc)); assertTrue(alone(e.copy(copy = "Craft 1"), copy)); assertTrue("it needs nothing any more", alone(e, disc))
+        assertFalse(alone(e.copy(disc = "RB9P52"), disc)); assertFalse(alone(e.copy(copy = "Craft 2"), copy)); assertFalse(alone(e.copy(copy = "Craft 1"), disc)); assertFalse(alone(e.copy(disc = "RB9E52"), old))
+    }
+
+    /** The makers of the game offer what the new version has more than the player's copy, so nobody brings a copy again. */
+    @Test fun aNewVersionOfTheGameItselfComesByItself() {
+        val list = FeedClient.parseCatalog(JSONObject("""{"format":1,"serial":3,"games":[{"id":"g","kind":"game","title":"T","version":"3","build":"cccccccccccccccccccc","size":100,"sha256":"00","copy":"Craft 3",
+            "copy_from":{"Craft 2":7000},"pack":"a","index":"b","index_size":1,"index_sha256":"00","notes":"newest","updates_from":{"bbbbbbbbbbbbbbbb":40}$history}]}"""))
+        fun offer(has: String) = UpdatesState(catalog = list, available = UpdatesState.offers(list, listOf(game("g").copy(archivePath = "g.paradox", build = "bbbbbbbbbbbbbbbbffff", requiresCopy = "{\"title\":\"$has\",\"of\":\"aa\"}"))))
+        for ((has, bytes, alone) in listOf(Triple("Craft 2", 7040L, true), Triple("Craft 3", 40L, true), Triple("Craft 1", 40L, false))) offer(has).run {
+            assertEquals(has, bytes, available.single().downloadBytes); assertEquals(has, alone, AutoUpdate.of(this, emptySet()) == listOf("g"))
+        }
     }
 
     /** Small updates of installed games come by themselves, and nothing a player would have to think about. */

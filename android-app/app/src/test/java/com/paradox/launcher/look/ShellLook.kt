@@ -2,6 +2,8 @@
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
 package com.paradox.launcher.look
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.media.MediaPlayer
 import android.view.KeyEvent.*
@@ -9,6 +11,11 @@ import android.view.KeyEvent.KEYCODE_7
 import android.view.KeyEvent.KEYCODE_BUTTON_B
 import android.view.KeyEvent.KEYCODE_DPAD_RIGHT
 import android.view.KeyEvent.KEYCODE_NUMPAD_5
+import com.paradox.launcher.bring.Arrivals
+import com.paradox.launcher.bring.Brought
+import com.paradox.launcher.gpack.GpackReader
+import com.paradox.launcher.update.UpdatesState
+import com.paradox.launcher.settings.SectionId
 import com.paradox.launcher.TestPacks
 import com.paradox.launcher.account.PlayerProfile
 import com.paradox.launcher.bring.BringDesk
@@ -16,8 +23,10 @@ import com.paradox.launcher.bring.Bringer
 import com.paradox.launcher.bring.Source
 import com.paradox.launcher.data.ProfileStore
 import com.paradox.launcher.driver.DriverManager
+import com.paradox.launcher.gpack.WholeFiles
 import com.paradox.launcher.hardware.DeviceTier
 import com.paradox.launcher.home.HomeDo
+import com.paradox.launcher.model.Broken
 import com.paradox.launcher.model.ButtonGlyphStyle
 import com.paradox.launcher.model.ConfirmButton
 import com.paradox.launcher.model.GameEntry
@@ -33,6 +42,12 @@ import com.paradox.launcher.sheet.Sheet
 import com.paradox.launcher.sheet.SheetRow
 import com.paradox.launcher.social.GameRef
 import com.paradox.launcher.social.Invite
+import com.paradox.launcher.social.Being
+import com.paradox.launcher.social.LauncherPeople
+import com.paradox.launcher.social.ParadoxNetwork
+import com.paradox.launcher.social.Person
+import com.paradox.launcher.social.Social
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.paradox.launcher.update.FeedClient
 import com.paradox.launcher.update.GameUpdate
 import java.io.File
@@ -47,7 +62,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowMediaPlayer
+import org.robolectric.shadows.ShadowActivityManager
 
 /** The whole launcher with games of our own, on the page of the first one. */
 abstract class ShellLookBase : HomeLookBase() {
@@ -127,6 +144,47 @@ class ShellLook : ShellLookBase() {
         assertEquals("", wrong.joinToString("\n"))
     }
 
+    /** A file that holds a game and can't be taken: a window says why, which a photo can show. And a complete game isn't given up by accident. */
+    @Test fun aFileThatCantComeIn() {
+        val wrong = ArrayList<String>(); val why = "Not added: this pack is not signed by this launcher's publisher, or was changed afterwards."
+        val feed = FeedClient.parseCatalog(JSONObject("""{"format":1,"serial":3,"games":[{"id":"harbour","kind":"game","title":"Harbour Lights: Protector of the Coast","version":"1.37.0-android.20","build":"cccccccccccccccccccc",
+            "size":49774740,"sha256":"00","pack":"a","index":"b","index_size":1,"index_sha256":"00","notes":"n","copy":"Harbour Lights 1.37.0"}]}"""))
+        for (screen in listOf(Screen.TV, Screen.PHONE, Screen.SQUARE, Screen.HANDHELD)) {
+            val a = app(screen); val from = File(a.activity.cacheDir, "Download").apply { deleteRecursively(); mkdirs() }
+            fun look(what: String): Sheet { a.until("the window") { a.vm.sheets.top != null }; a.play(300); wrong += a.check(if (screen == Screen.TV || screen == Screen.SQUARE) a.save("cant_${what}_${screen.name}") else a.picture(), a.top.look).map { "${screen.name} $what: $it" }; return a.vm.sheets.top!! }
+            val desk = BringDesk(a.activity.application, CoroutineScope(Dispatchers.Main), a.vm.sheets, Bringer({ a.vm.uiState.value.allGames }, { null }, { if ("strange" in it.name) why else "" }), a.vm.bringWork)
+            fun bring(f: File) = CoroutineScope(Dispatchers.IO).launch { desk.open(Source(f.name, f.length(), f) { f.inputStream() }) }
+            val title = "Harbour Lights: Protector of the Coast"
+            val strange = TestPacks.write(File(from, "harbour_lights_protector_of_the_coast strange.paradox"), JSONObject().put("id", "harbour").put("title", title).put("version", "1.37.0-android.14"))
+            a.state { it.copy(updates = it.updates.copy(catalog = feed, available = UpdatesState.offers(feed, emptyList()))) }
+
+            bring(strange); val s = look("game")
+            assertEquals("$title can't be added" to listOf("get", "ok"), s.title to s.rows.map { it.id })
+            assertTrue(s.text, s.text.endsWith("It stays where it is. You can get the one from Paradox. It uses the game in this file."))
+            assertTrue(s.exact.single(), "strange.paradox" in s.exact.single() && "in Download: This pack is not signed" in s.exact.single())
+            s.rows.last().run(); a.vm.sheets.back(); a.play(200); assertTrue("it stays", strange.isFile)
+
+            // Two of them at once, found by itself.
+            val both = listOf(strange, File(from, "lamp strange.paradox").also { TestPacks.write(it, JSONObject().put("id", "lamp").put("title", "Lamp")) })
+            CoroutineScope(Dispatchers.IO).launch { desk.refuse(both.map { f -> Arrivals.Refused(f, why, Brought.Game(GpackReader.inspectArchive(f)!!, null), true) }) }
+            look("two").let { assertEquals("2 files can't be added" to 3, it.title to it.exact.size); assertEquals(listOf("ok"), it.rows.map { r -> r.id }) }
+            a.vm.sheets.back(); a.play(200)
+
+            // The one that is here is complete and runs. Ours needs a copy, so the question says so.
+            val whole = GpackReader.inspectArchive(strange)!!
+            a.state { it.copy(allGames = it.allGames + whole, updates = it.updates.copy(available = UpdatesState.offers(feed, listOf(whole)))) }
+            bring(TestPacks.write(File(from, "small.paradox"), JSONObject().put("id", "harbour").put("title", title).put("version", "1.37.0-android.20").put("requires_copy", JSONObject().put("title", "Harbour Lights 1.37.0"))))
+            look("replace").let { assertEquals("Replace $title?", it.title); assertEquals("Your saves stay. It uses the game in the file you have.", it.text) }
+            a.vm.sheets.back(); a.play(200)
+            CoroutineScope(Dispatchers.IO).launch { desk.unfit(title, strange, "3 of 2100 files of Harbour Lights 1.37.0 are missing or others, such as instance/mods/harbour-lights-2.4.1.jar", true) }
+            look("unfit").let { assertEquals("$title can't use this file", it.title); assertTrue(it.text, it.text.endsWith("you can go on playing it.")); assertTrue(it.exact[0], "such as instance/mods" in it.exact[0]) }
+            a.vm.sheets.back(); a.play(200)
+            a.vm.shell.launcher(SectionId.UPDATES); a.play(500)
+            wrong += a.check(if (screen == Screen.TV || screen == Screen.SQUARE) a.save("cant_updates_${screen.name}") else a.picture(), a.top.look).map { "${screen.name} updates: $it" }
+        }
+        assertEquals("", wrong.joinToString("\n"))
+    }
+
     /** An installation from before the new look gets this launcher: everything somebody chose is still there, also on a weak phone. Only what no longer exists goes. */
     @Test fun anOldInstall() {
         val app = RuntimeEnvironment.getApplication(); val driver = "cat_turnip_r8"
@@ -190,12 +248,75 @@ class ShellLook : ShellLookBase() {
         val drivers = DriverManager(RuntimeEnvironment.getApplication())
         drivers.markBooting("lighthouse", "stock_vulkan"); a.vm.afterPlay()
         a.until("the window") { a.vm.sheets.top != null }; a.play(300)
-        assertEquals("Lighthouse closed too early" to listOf("again", "back"), a.vm.sheets.top!!.let { it.title to it.rows.map { r -> r.id } })
+        assertEquals("Lighthouse closed too early" to listOf("again", "report", "copy", "back"), a.vm.sheets.top!!.let { it.title to it.rows.map { r -> r.id } })
+        assertTrue("what exactly, and on what device", a.vm.sheets.top!!.exact.let { l -> l.size >= 3 && "Android" in l.last() })
         val wrong = a.check(a.save("shell_early"), a.top.look)
+        // A game that can do with less memory is told after it ran out, every other one hears nothing.
+        val game = a.vm.uiState.value.allGames.first { it.id == "lighthouse" }
+        RuntimeEnvironment.getApplication().getSharedPreferences("paradox_prefs", 0).edit().putInt("memory_ends:lighthouse", 1).commit()
+        assertEquals("1" to null, a.vm.launchTweaks(game.copy(lessMemory = true))["memory_ends"] to a.vm.launchTweaks(game)["memory_ends"])
         a.key(KEYCODE_BUTTON_B); a.play(200); assertNull(a.vm.sheets.top)
         drivers.markBooting("lighthouse", "stock_vulkan"); drivers.toldWhy(); a.vm.afterPlay()
         repeat(20) { Thread.sleep(10); a.play(32) }; assertNull(a.vm.sheets.top)
         assertEquals("", wrong.joinToString("\n"))
+    }
+
+    /** What a game says last stays, even when its process is gone a moment later and takes its own page with it. */
+    @Test fun itSaidWhyAndWasGone() {
+        val a = app(Screen.TV); val ctx = RuntimeEnvironment.getApplication(); val drivers = DriverManager(ctx)
+        fun ended(words: String, told: Boolean = false): Pair<String, String> {
+            drivers.markBooting("lighthouse", "stock_vulkan"); if (told) drivers.toldWhy()
+            java.io.File(com.paradox.launcher.library.Unpacked(ctx).of("lighthouse"), "last_words.txt").writeText(words)
+            shadowOf(ctx.getSystemService(ActivityManager::class.java)).addApplicationExitInfo(
+                ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder().setProcessName("com.paradox.launcher:port_runner").setReason(ApplicationExitInfo.REASON_CRASH_NATIVE).setTimestamp(System.currentTimeMillis() + 1000).build())
+            a.vm.afterPlay(); a.until("the window") { a.vm.sheets.top != null }; a.play(200)
+            return a.vm.sheets.top!!.let { it.text to it.exact.first() }.also { a.key(KEYCODE_BUTTON_B); a.play(200); assertNull(a.vm.sheets.top) }
+        }
+        assertEquals("There is no room left on this device. Free some storage and start it again." to "It said: os error 28, 3100 MB free of 11264",
+            ended("Not started: there is no room left on this device. Free some storage and start it again\nos error 28, 3100 MB free of 11264"))
+        assertEquals("the page was there, and died with the game", "It crashed while it was loading." to "It said: The wheels ended with 134: no such option", ended("The wheels ended with 134: no such option", told = true))
+        assertTrue("too little memory is not a crash", ended("Not started: there is too little free memory\ncode -4").let { it.first.startsWith("Your device ran out of memory") && it.second == "It said: code -4" })
+    }
+
+    /** A game that disappears while somebody plays is told, too. Whoever left it, closed it or never heard why hears nothing. */
+    @Test fun itClosedWhileSomebodyPlayed() {
+        val a = app(Screen.HANDHELD)
+        val ctx = RuntimeEnvironment.getApplication(); val drivers = DriverManager(ctx)
+        fun died(reason: Int, ago: Long = 0) = shadowOf(ctx.getSystemService(ActivityManager::class.java)).addApplicationExitInfo(
+            ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder().setProcessName("com.paradox.launcher:port_runner").setReason(reason).setTimestamp(System.currentTimeMillis() + 1000 - ago).build())
+        fun played(also: () -> Unit = {}) { drivers.markBooting("lighthouse", "stock_vulkan"); drivers.pictured(); also(); a.vm.afterPlay() }
+        fun quiet(why: String) { repeat(20) { Thread.sleep(10); a.play(32) }; assertNull(why, a.vm.sheets.top) }
+
+        played(); Thread.sleep(1300); quiet("nobody knows why: a phone that went off")
+        died(ApplicationExitInfo.REASON_CRASH_NATIVE)
+        played(drivers::endsInOrder); quiet("the player left")
+        played { drivers.toldWhy() }; quiet("the game said it itself")
+        played { drivers.away(true); drivers.away(false) }
+        a.until("the window") { a.vm.sheets.top != null }; a.play(300)
+        assertEquals(Triple("Lighthouse closed by itself", "It crashed. You go on from your last save.", listOf("again", "report", "copy", "back")), a.vm.sheets.top!!.let { Triple(it.title, it.text, it.rows.map { r -> r.id }) })
+        val wrong = a.check(a.save("shell_gone"), a.top.look)
+        a.key(KEYCODE_BUTTON_B); a.play(200); assertNull(a.vm.sheets.top)
+
+        died(ApplicationExitInfo.REASON_USER_REQUESTED)
+        played(); quiet("they closed it themselves")
+        died(ApplicationExitInfo.REASON_LOW_MEMORY)
+        played { drivers.away(true) }; quiet("a note is enough, they were somewhere else")
+        assertEquals("", wrong.joinToString("\n"))
+    }
+
+    /** One of its files is damaged: that is the reason, and the first button helps with exactly that one. */
+    @Test fun itsFileIsDamaged() {
+        fun sheet(save: String? = null, change: (GameEntry) -> GameEntry): Triple<String, List<String>, List<String>> {
+            val a = app(Screen.HANDHELD) { all -> all.map { if (it.id == "lighthouse") change(it) else it } }
+            DriverManager(RuntimeEnvironment.getApplication()).markBooting("lighthouse", "stock_vulkan"); a.vm.afterPlay()
+            a.until("the window") { a.vm.sheets.top != null }; a.play(300)
+            return a.vm.sheets.top!!.let { Triple(it.text, it.rows.map { r -> r.label }, if (save == null) emptyList() else a.check(a.save(save), a.top.look)) }
+        }
+        val copy = sheet("shell_damaged") { it.copy(requiresCopy = """{"title":"A Modpack 1.4"}""", dataPackPath = "x", broken = Broken.DATA) }
+        assertEquals("A part of your own file is damaged. Copy it onto this device again. Your saves stay." to listOf("Choose the file", "Report the problem", "Copy the details", "Back"), copy.first to copy.second)
+        assertEquals("", copy.third.joinToString("\n"))
+        assertEquals(listOf("Add disc", "Report the problem", "Copy the details", "Back"), sheet { it.copy(requiresDisc = "{}", dataPackPath = "x", broken = Broken.DATA) }.second)
+        assertEquals("nobody has it to give", listOf("Report the problem", "Copy the details", "Back"), sheet { it.copy(refusal = WholeFiles.REFUSAL, broken = Broken.GAME) }.second)
     }
 
     /** Playing together: the seats of this device and friends, in the look of the game. Back leads home again. */
@@ -229,7 +350,12 @@ class ShellLook : ShellLookBase() {
         a.key(KEYCODE_BUTTON_B); a.play(300); assertEquals("home", a.top.name)
     }
 
-    /** An invite: its button opens Friends from every page. It says yes to nobody, and an open list keeps the buttons. */
+    /** What the network says, without one. */
+    @Suppress("UNCHECKED_CAST") private fun Studio.App.hears(s: Social) = LauncherPeople::class.java.getDeclaredField("network").run { isAccessible = true; get(vm.people) }.let { n ->
+        ParadoxNetwork::class.java.getDeclaredField("_state").run { isAccessible = true; get(n) as MutableStateFlow<Social> }.value = s
+    }
+
+    /** An invite: its button opens the question from every page. The button alone says yes to nobody, and an open list keeps the buttons. */
     @Test fun anInvite() {
         val a = app(Screen.TV); val hails = a.vm.people.hails; fun ask(at: Long) = hails.update(listOf(Invite("wanderer", GameRef("lighthouse", "Lighthouse"), at)))
         a.key(KEYCODE_BUTTON_Y); a.play(400); assertEquals("library", a.top.name)
@@ -241,6 +367,17 @@ class ShellLook : ShellLookBase() {
         assertEquals("", a.check(look = a.shell.home.look).joinToString("\n"))
         a.key(KEYCODE_BUTTON_B); a.play(100); assertTrue("the list is closed, now it can be pressed", a.shell.asked)
         a.play(11_000); assertNull("it leaves by itself", hails.showing.value); assertFalse(a.shell.asked)
+        // From a friend: yes and no stand there at once. The rest of a double press says nothing yet.
+        a.vm.people.start(); val game = GameRef("lighthouse", "Lighthouse"); val who = Person("wanderer", "BLUE", Being.ONLINE)
+        a.hears(Social(open = true, takes = true, friends = listOf(who), invites = listOf(Invite("wanderer", game, 3)))); a.play(900); a.words("@wanderer invites you")
+        a.key(KEYCODE_BUTTON_X); a.play(100); a.key(KEYCODE_BUTTON_A); a.play(500)
+        assertEquals("@wanderer", a.vm.sheets.top!!.title); assertEquals(listOf("Accept", "Not now", "Message"), a.vm.sheets.top!!.rows.take(3).map { it.label }); assertEquals("library", a.top.name); a.save("shell_invite_question")
+        assertEquals("", a.check(look = a.shell.home.look).joinToString("\n"))
+        a.key(KEYCODE_BUTTON_B); a.play(300)
+        // The other way round: they said yes, and the game starts by itself.
+        a.vm.people.screen(true); a.hears(Social(open = true, takes = true, friends = listOf(who), coming = listOf(Invite("wanderer", game, 9))))
+        a.play(500); a.words("@wanderer is coming"); a.words("Lighthouse starts"); a.save("shell_coming"); assertNull(a.vm.events.value)
+        a.play(3_000); a.still(); assertEquals("lighthouse", a.front)
     }
 
     /** The new pages open over Home, get the buttons, and one press on Back leads home. */

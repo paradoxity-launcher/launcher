@@ -565,7 +565,8 @@ pub struct QuickMeta {
     /// `folder`, `each`, `card` and `note`. Without it: everything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloud: Option<serde_json::Value>,
-    /// `port.json` `needs`: the memory of a device the game was made for (`memory_gb`) and the room it takes to unpack itself (`room_mb`).
+    /// `port.json` `needs`: the memory of a device the game was made for (`memory_gb`), the room it takes to unpack itself (`room_mb`),
+    /// and whether it can do with less memory after it ran out (`less_memory`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs: Option<serde_json::Value>,
     /// `port.json` `credits`: who made what the game is made of (a modpack names its mods).
@@ -692,7 +693,8 @@ pub struct PortDescriptor {
     /// `folder`, `each`, `card` and `note`. Without it: everything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloud: Option<serde_json::Value>,
-    /// `port.json` `needs`: the memory of a device the game was made for (`memory_gb`) and the room it takes to unpack itself (`room_mb`).
+    /// `port.json` `needs`: the memory of a device the game was made for (`memory_gb`), the room it takes to unpack itself (`room_mb`),
+    /// and whether it can do with less memory after it ran out (`less_memory`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs: Option<serde_json::Value>,
     /// `port.json` `credits`: who made what the game is made of (a modpack names its mods).

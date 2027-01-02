@@ -6,7 +6,7 @@ The short version: we don't want to know who you are, so we built it in a way th
 
 The launcher asks for one file: the signed list of updates, at most once an hour, and only while "Check automatically" is on. The request says `Paradox` and nothing else: no number, no cookie, nothing about your device. The place where the file lies sees your address, as every website does. If that is GitHub, [their rules](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) hold for it.
 
-While "Update games automatically" is on, small updates of the games you have are loaded too, on Wi-Fi. They come from the same place, and the request says just as little.
+While "Update games automatically" is on, small updates of the games you have are loaded too, on Wi-Fi. They come from the same place, and the request says just as little. Some games are made of your own copy. When a new version needs files that your copy doesn't have, the launcher gets them from the public page of whoever made them. That page sees your address and which file was asked for. Something as small as a picture comes this way even while the switch is off.
 
 The list is also asked for before you play with others, whatever that switch says, because both sides need the same version. A graphics driver, when you choose to get one, comes from its maker's page.
 

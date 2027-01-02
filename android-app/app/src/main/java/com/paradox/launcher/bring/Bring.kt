@@ -23,13 +23,20 @@ class Source(
     val open: () -> InputStream
 )
 
-/** Says itself what is wrong with a file, in words for the player. */
-class NotTaken(message: String) : IOException(message)
+/** Says itself what is wrong with a file, in words for the player. [game]: the one in it, when that much can be read. */
+class NotTaken(message: String, val game: Brought.Game? = null) : IOException(message)
 
 /** What a file turned out to be. */
 sealed interface Brought {
     /** A game. [has]: the one with the same name that is here already. */
-    data class Game(val entry: GameEntry, val has: GameEntry?) : Brought
+    data class Game(val entry: GameEntry, val has: GameEntry?) : Brought {
+        /** The one whose place it takes. Not that of a file with everything in it, when this one still needs something: see [joins]. */
+        val over: GameEntry? get() = has?.takeUnless { it.whole && !entry.whole }
+        /** That file, whose game then joins this one. */
+        val joins: GameEntry? get() = has?.takeIf { it.whole && !entry.whole }
+    }
+    /** A file with everything in it, for [game], which is ours and here and only waits for what is in that file. [fine]: it could be played itself. */
+    data class Part(val entry: GameEntry, val game: GameEntry, val fine: Boolean) : Brought
     data class Mod(val mod: ModEntry) : Brought
     /** A look or another pack that belongs into the folder for mods. */
     data class Extra(val title: String) : Brought
@@ -85,13 +92,21 @@ class Bringer(
         val (_, json) = GpackReader.readQuickMeta(file) ?: return null
         if (json.optString("kind", "game") == "data") {
             // Nobody can sign what a player made on a PC. It is compared with the list of the signed game instead, before anything uses it.
-            val id = json.optString("target_game"); val g = games().firstOrNull { it.id == id && !it.remote && it.archivePath != null }
+            val id = json.optString("target_game"); val g = games().firstOrNull { it.id == id && !it.remote && it.archivePath != null }?.takeIf { it.sound || !it.whole }
+            if (g?.whole == true) throw NotTaken("${g.title} has everything in its file already, so it doesn't need this one.")
             if (g != null && g.requiresCopy.isBlank() || json.optString("id").isEmpty()) throw NotTaken("This is what another device made from its disc. Add your disc here, too.")
             return Brought.Copy(id, g)
         }
-        refusal(file).let { if (it.isNotEmpty()) throw NotTaken(it) }
+        fun game() = GpackReader.inspectArchive(file)?.let { g -> Brought.Game(g, games().firstOrNull { it.id == g.id && !it.remote && it.archivePath != null }) }
+        val no = refusal(file)
+        game()?.let { b ->
+            val has = b.has ?: return@let
+            // Who made this file doesn't matter here: what is taken out of it is compared with what ours needs.
+            if (b.entry.whole && has.sound && (has.needsDisc || has.needsCopy) && (no.isNotEmpty() || !Arrivals.newer(b.entry.version, has.version))) return Brought.Part(b.entry, has, no.isEmpty())
+        }
+        if (no.isNotEmpty()) throw NotTaken(no, game())
         GpackReader.inspectMod(file)?.let { return Brought.Mod(it) }
-        GpackReader.inspectArchive(file)?.let { g -> return Brought.Game(g, games().firstOrNull { it.id == g.id && !it.remote && it.archivePath != null }) }
+        game()?.let { return it }
         return Brought.Extra(json.optString("title").ifBlank { file.name })
     }
 
@@ -148,6 +163,30 @@ class Bringer(
 
         /** A file name that stays in its folder. */
         fun safeName(name: String): String = name.substringAfterLast('/').substringAfterLast('\\').replace(Regex("[\\x00-\\x1f:*?\"<>|]"), "_").trimStart('.').ifBlank { "game.paradox" }
+
+        /** [file], or the next name that nothing else has: game.paradox, game (2).paradox. */
+        fun unused(file: File): File = if (!file.exists()) file else
+            generateSequence(2) { it + 1 }.map { File(file.parentFile, "${file.nameWithoutExtension} ($it).${file.extension}") }.first { !it.exists() }
+
+        /** Takes the number out of the name of [file] when the name without it is free now: "game (2).paradox" alone looks like something to delete. */
+        fun named(file: File): File {
+            val own = File(file.parentFile, file.name.replace(Regex(" \\(\\d+\\)(?=\\.paradox$)"), ""))
+            return if (own != file && !own.exists() && file.renameTo(own)) own else file
+        }
+
+        /**
+         * Puts [file] at [out] as the data of the game in [pack]. [into] moves a file there, and says false when it can't, such as from another storage:
+         * then [copy] makes one beside it first, and what is at [out] stays until that is complete. [used]: the file was the game itself until now and
+         * is nothing without its data, so no second one stays behind. Only then may anything be deleted, and only that file: ours may get its name.
+         */
+        fun settle(pack: File?, file: File, out: File, used: Boolean, into: (File) -> Boolean, copy: (File) -> Unit): Boolean {
+            val put = into(file) || runCatching {
+                val near = File(out.path + ".new")
+                try { copy(near); into(near) } finally { near.delete() }
+            }.getOrDefault(false).also { if (it && used) file.delete() }
+            if (put) pack?.let(::named)
+            return put
+        }
 
         /** Puts [from] in the place of [to] without ever having neither. False: they are on different storages. */
         fun swap(from: File, to: File): Boolean {

@@ -19,6 +19,9 @@ class FolderWatch(private val clock: TimeSource = TimeSource.Monotonic, private 
     /** The launcher reads the games now, and these are their files. */
     fun reads(now: List<File>) { read = marks(now) }
 
+    /** The same files may mean something else now: [news] comes back once more. */
+    fun again() { read = null }
+
     /** Comes back when something else is there than what was read. A file that still grows is on its way: it is waited for. */
     suspend fun news() {
         var before = read

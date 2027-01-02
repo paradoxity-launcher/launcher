@@ -27,6 +27,7 @@ object NativePortBridge {
     private external fun nativePackCheck(path: String): String?
 
     private external fun nativePackRoot(path: String): String?
+    private external fun nativePackWhole(path: String, part: Int, parts: Int): String?
 
     private external fun nativePackLook(path: String, into: String): String?
 
@@ -40,6 +41,15 @@ object NativePortBridge {
     fun packRefusal(path: String): String =
         if (isNativeHostLoaded) nativePackCheck(path).orEmpty() else "the launcher's native library is missing"
 
+    /**
+     * Reads all of a pack and compares it with what went in. A signature says who made it ([packRefusal]), this says that nothing in the middle
+     * is missing, also of a player's own copy, which nobody signs. False also when [told], who hears how far it is, wants to stop.
+     */
+    fun packWhole(path: String, told: (Float) -> Boolean): Boolean {
+        val parts = (java.io.File(path).length() / (64L shl 20) + 1).coerceAtMost(200).toInt()
+        return !isNativeHostLoaded || (0 until parts).all { told(it / parts.toFloat()) && nativePackWhole(path, it, parts) == null }
+    }
+
     /** The first [size] bytes, packed with Zstandard. Null when that makes nothing smaller, or there is no native library. */
     fun squeeze(data: ByteArray, size: Int, level: Int): ByteArray? = if (isNativeHostLoaded) nativeSqueeze(data, size, level) else null
 
@@ -52,6 +62,9 @@ object NativePortBridge {
 
     /** Compares [data], made of a player's own copy, with what the game in [pack] needs. "=" and its root, or why it doesn't fit. Reads all of it. */
     fun copyCheck(pack: String, data: String): String = if (isNativeHostLoaded) nativeCopyCheck(pack, data) ?: "failed" else "the launcher's native library is missing"
+
+    /** What [theirs], the player's data or a complete game, lacks for the game in [pack]: "=" and a list ([com.paradox.launcher.bring.Lack]), or why nobody can say. */
+    fun copyGap(pack: String, theirs: String): String = if (isNativeHostLoaded) nativeCopyGap(pack, theirs) ?: "failed" else "the launcher's native library is missing"
 
     /** What is printed on a disc image, such as RB9E52. Null: this is no disc image, or a damaged one. */
     fun discId(path: String): String? = if (!isNativeHostLoaded) null else nativeDiscProbe(path)?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }?.optString("game_id")?.takeIf { it.isNotBlank() }
@@ -87,6 +100,7 @@ object NativePortBridge {
     /** `{game_id,title,revision,disc}` of a disc image, or null when it is not one. */
     external fun nativeDiscProbe(path: String): String?
     external fun nativeCopyCheck(pack: String, data: String): String?
+    private external fun nativeCopyGap(pack: String, theirs: String): String?
 
     /** Builds a game's data pack from a disc image (blocking). null = done, else the error. */
     external fun nativeDiscBuild(disc: String, out: String, specJson: String): String?

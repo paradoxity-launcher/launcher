@@ -185,7 +185,8 @@ class GameMenuTest {
         r.menu.close(); r.menu.open(); assertEquals("always the same place, whatever was open last", "quick" to QuickDo.RESUME, r.place to r.on)
         r.menu.close()
         r.net.state.value = r.net.state.value.copy(invites = listOf(Invite("mika", GameRef("o", "Other"), 1)))
-        r.menu.open(); assertEquals(QuickDo.TOGETHER, r.on)
+        r.menu.open(); assertEquals("the question itself, nothing to look for", listOf("come", "notnow"), r.sheets.top!!.rows.take(2).map { it.id })
+        r.sheets.back(); assertEquals("quick" to QuickDo.TOGETHER, r.place to r.on)
         r.press(a); assertEquals("together", r.place)
         r.menu.close(); r.menu.open(); assertEquals("the same invite does not pull back", QuickDo.RESUME, r.on)
     }
@@ -343,11 +344,21 @@ class GameMenuTest {
         assertNull("one that was there before is not news", r.menu.hails.showing.value)
         val new = Invite("mika", GameRef("o", "Other"), 5)
         r.net.state.value = r.net.state.value.let { it.copy(invites = it.invites + new) }
-        assertEquals("mika" to "Answer in the menu, under Friends", r.menu.hails.showing.value!!.let { it.who to it.text })
+        assertEquals("mika" to "Open the menu to answer", r.menu.hails.showing.value!!.let { it.who to it.text })
         assertFalse(r.menu.open); assertFalse("no button goes to it", r.layers.down(a)); r.layers.up(a)
         r.net.state.value = r.net.state.value.copy(invites = emptyList()); assertNull("taken back", r.menu.hails.showing.value)
         r.net.state.value = r.net.state.value.copy(invites = listOf(new.copy(atMs = 6))); r.menu.open()
-        assertNull("the menu shows it already", r.menu.hails.showing.value)
+        assertNull("the menu shows it already", r.menu.hails.showing.value); assertEquals("@mika", r.sheets.top!!.title)
+    }
+
+    /** Somebody said yes to an invite. A game that runs is never closed for it, and says when they can come. */
+    @Test fun aYesWhileAGameRuns() {
+        val r = Rig(Social(open = true, friends = listOf(mika), coming = listOf(Invite("mika", GameRef("o", "Other"), 5))))
+        assertEquals("@mika said yes" to "Other starts when you leave this game", r.menu.hails.showing.value!!.let { it.title to it.text })
+        r.menu.hails.done(); r.net.state.value = r.net.state.value.copy(open = true, friends = listOf(mika, mika.copy(name = "zed"))); assertNull("once", r.menu.hails.showing.value)
+        assertEquals(emptyList<String>(), r.host.done)
+        r.net.state.value = r.net.state.value.let { it.copy(coming = it.coming + Invite("zed", r.menu.running, 9)) }
+        assertEquals("@zed is coming" to "They join by themselves", r.menu.hails.showing.value!!.let { it.title to it.text })
     }
 
     @Test fun leavingSaysWhatItMeansForTheFriend() {

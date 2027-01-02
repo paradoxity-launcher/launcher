@@ -275,6 +275,31 @@ fn every_single_changed_byte_of_the_signed_parts() {
     }
 }
 
+/// Some download managers fill a file in several places at once. The end, where the signature is, may be there long before the middle.
+#[test]
+fn a_hole_in_the_middle_shows_before_anybody_plays() {
+    let dir = TempDir::new().unwrap();
+    let pack = game(&dir);
+    sign_pack(&pack, &key(1)).unwrap();
+    let parts = |p: &Path, n: u32| (0..n).map(|i| mount(p).unwrap().verify_part(i, n).is_ok()).collect::<Vec<_>>();
+    assert_eq!(parts(&pack, 1), [true]);
+    assert_eq!(parts(&pack, 4), [true; 4], "every share by itself");
+    assert!(parts(&pack, 50).iter().all(|ok| *ok), "more shares than there are chunks");
+
+    let f = fs::read(&pack).unwrap();
+    let (all, mut holed) = (chunks(&f), f.clone());
+    let hole = all.iter().enumerate().max_by_key(|(_, c)| c.compressed_len).unwrap();
+    let at = hole.1.offset as usize;
+    holed[at..at + hole.1.compressed_len as usize].fill(0);
+    let bad = dir.path().join("holed.paradox");
+    fs::write(&bad, &holed).unwrap();
+    check_pack(&bad, key(1).verifying_key()).expect("the signature alone doesn't see it");
+    let seen = parts(&bad, all.len() as u32);
+    assert_eq!(seen.iter().filter(|ok| !**ok).count(), 1, "only the share with the hole");
+    assert!(!seen[hole.0]);
+    assert_eq!(parts(&bad, 1), [false]);
+}
+
 #[test]
 fn changed_file_contents_are_never_served() {
     let dir = TempDir::new().unwrap();

@@ -3,6 +3,7 @@
 package com.paradox.launcher.update
 
 import com.paradox.launcher.gpack.GpackReader
+import com.paradox.launcher.model.GameEntry
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -77,10 +78,24 @@ data class CatalogEntry(
     val disc: String = "",
     /** What its player brings from a PC. "Islands 1.4" */
     val copy: String = "",
+    /** Earlier versions of that copy which the launcher renews by itself, and how much it loads from the makers for that. */
+    val follows: Map<String, Long> = emptyMap(),
     /** The game's own colour, 0 for none ([com.paradox.launcher.model.GameEntry.colour]). */
     val colour: Int = 0
 ) {
     val isLauncher: Boolean get() = kind == LauncherUpdate.KIND
+
+    /** Its file is not enough: the player brings a disc or a copy. */
+    val asks: Boolean get() = disc.isNotEmpty() || copy.isNotEmpty()
+    /** What that is, in the words of a sentence. */
+    val asked: String get() = if (disc.isNotEmpty()) "your own disc image" else if (copy.isNotEmpty()) "your own $copy from a PC" else ""
+
+    /** This version wants another disc or copy than the one [mine] was made with. Until the player brings it, nobody can play. */
+    fun asksMoreThan(mine: GameEntry): Boolean =
+        disc.isNotEmpty() && "\"$disc\"" !in mine.requiresDisc || copy.isNotEmpty() && (mine.requiresCopy.isBlank() || copy != mine.copyName && mine.copyName !in follows)
+
+    /** What comes from the makers of the game beside [downloadFrom], for a player who has [mine]. */
+    fun fromMakers(mine: GameEntry?): Long = if (mine == null || mine.requiresCopy.isBlank() || copy == mine.copyName) 0L else follows[mine.copyName] ?: 0L
 
     /** Bytes to download for a player who has [installedBuild] (the full size if unknown). */
     fun downloadFrom(installedBuild: String?): Long =
@@ -353,6 +368,7 @@ class FeedClient(
                     group = g.optString("group"),
                     disc = g.optString("disc"),
                     copy = g.optString("copy"),
+                    follows = g.optJSONObject("copy_from")?.let { f -> f.keys().asSequence().associateWith { f.optLong(it) } }.orEmpty(),
                     colour = GpackReader.colour(g.optString("colour")),
                     variant = g.optString("variant"),
                     links = FeedLink.parse(g.optJSONArray("links")),

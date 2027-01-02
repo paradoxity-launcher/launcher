@@ -63,6 +63,7 @@ class OnlineGame(
     private var wasTogether = false
     private var begun = false
     private var reached = false
+    private var waiting = ""
 
     private fun first() = if (host.isEmpty()) OnlineView() else OnlineView(host, visit = true, cover = if (live) null else NO_NETWORK)
 
@@ -86,6 +87,9 @@ class OnlineGame(
 
     /** Whether this device reaches ParadoxNet. */
     fun network(open: Boolean) { if (open != reached) { reached = open; if (view.over == null) look() } }
+
+    /** The player said yes to an invite, and the friend's game isn't there yet: what they wait for. Blank: nothing. A game that goes over by itself is played on meanwhile. */
+    fun waits(what: String) { if (what != waiting) { waiting = what; if (view.over == null) look() } }
 
     /** The game has ended on this device. */
     fun gameOver() { if (visit && view.over == null) end("@$host stopped playing.") }
@@ -121,10 +125,10 @@ class OnlineGame(
         view = OnlineView(
             with, visit,
             // Once in the game, a repair is only a line: the last picture stays.
-            cover = if (!visit || wasTogether || live) null else when (s) { "joining" -> if (report.percent > 0) COMING else CONNECTING; "catching", "waiting" -> CATCHING; else -> if (reached || begun) CONNECTING else NO_NETWORK },
+            cover = if (!visit || wasTogether || live) null else when (s) { "joining" -> if (report.percent > 0) COMING else CONNECTING; "catching", "waiting" -> CATCHING; else -> if (waiting.isNotEmpty() && reached) waiting else if (reached || begun) CONNECTING else NO_NETWORK },
             percent = if (visit && !wasTogether && s == "joining" && report.percent > 0) report.percent else -1,
             line = when {
-                with.isEmpty() || room == null && !visit -> ""
+                with.isEmpty() || room == null && !visit -> waiting
                 visit && !wasTogether -> ""
                 s == "joining" || s == "catching" || visit && s == "alone" -> if (visit) "Connecting to @$with again" else if (wasTogether) "@$with is coming back" else "@$with is joining"
                 s == "waiting" -> "Waiting for @$with"

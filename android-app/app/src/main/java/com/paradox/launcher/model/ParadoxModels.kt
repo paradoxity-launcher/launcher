@@ -295,6 +295,9 @@ data class ModEntry(
     val target: String = ""
 )
 
+/** Which file of a game is damaged: its own, or the big one made of the player's disc or copy. */
+enum class Broken { NOTHING, GAME, DATA }
+
 data class GameEntry(
     val id: String,
     val title: String,
@@ -338,8 +341,7 @@ data class GameEntry(
     /** From port.json `tuning`: graphics presets, best first, and whether the port has a benchmark. */
     val tuningPresets: List<TuningPreset> = emptyList(),
     val hasBenchmark: Boolean = false,
-    /** The pack's `touch` art sheet (extracted file) and port.json `touch_skin` (its map, as JSON). */
-    val touchSkinPath: String = "",
+    /** port.json `touch_skin`: what lies where on the pack's `touch` art sheet, as JSON. The game reads the sheet out of its pack itself. */
     val touchSkin: String = "",
     /** port.json `version` as packed (shown on the game page and in updates). */
     val version: String = "",
@@ -370,12 +372,18 @@ data class GameEntry(
     /** How long its first start takes, in seconds. 0: nobody said. */
     val startSeconds: Int = 0,
     val needsRoomMb: Int = 0,
+    /** `needs.less_memory`: it uses less when it is told that the memory ran out before (the value `memory_ends`). */
+    val lessMemory: Boolean = false,
     /** There is a file with that copy, and nobody has compared it with this version of the game yet. */
     val copyUnsure: Boolean = false,
+    /** There is disc data, but it isn't what this device made of a disc: it came from another one, or it was changed. */
+    val discUnsure: Boolean = false,
     /** `<pack>.data.paradox` next to the pack: the disc files, built on this device. */
     val dataPackPath: String? = null,
     /** [dataPackPath] was built by an older launcher: packing it again makes it a good deal smaller. */
     val dataPackOld: Boolean = false,
+    /** One of its files was read to the end, and something in it is damaged ([com.paradox.launcher.gpack.WholeFiles]). */
+    val broken: Broken = Broken.NOTHING,
     /** Why this launcher will not start the pack (not signed by its publisher, or changed). Blank = fine. */
     val refusal: String = "",
     /** The game's name as a picture with a clear background (art slot `logo`, or `<pack>_logo.png`). */
@@ -394,14 +402,20 @@ data class GameEntry(
     val archiveOnly: Boolean get() = !remote && entryLib.isBlank() && entrySymbol.isBlank()
 
     /** A code-only pack whose disc data is not built yet: its hub offers Add disc. */
-    val needsDisc: Boolean get() = !remote && requiresDisc.isNotBlank() && dataPackPath == null
-    val needsCopy: Boolean get() = !remote && requiresCopy.isNotBlank() && (dataPackPath == null || copyUnsure)
+    val needsDisc: Boolean get() = !remote && requiresDisc.isNotBlank() && (dataPackPath == null || discUnsure || broken == Broken.DATA)
+    val needsCopy: Boolean get() = !remote && requiresCopy.isNotBlank() && (dataPackPath == null || copyUnsure || broken == Broken.DATA)
     /** What the download alone is not enough for, in a sentence. Empty: it is. */
     val alsoNeeds: String get() = when {
         requiresDisc.isNotBlank() -> "It also needs your own disc image, once."
         requiresCopy.isNotBlank() -> "It also needs your own $copyName from a PC, once."
         else -> ""
     }
+    /** Everything is in its one file, and nobody has to bring a disc or a copy for it. */
+    val whole: Boolean get() = !remote && !soon && requiresDisc.isBlank() && requiresCopy.isBlank()
+    /** What joins it from the player's own disc or copy. What lies beside a [whole] game is left over from another version of it. */
+    val ownData: String? get() = dataPackPath.takeIf { !whole }
+    /** Nothing speaks against starting its file. What it still needs is another question. */
+    val sound: Boolean get() = refusal.isBlank() && !archiveOnly
     /** Its saves are too big for the cloud. */
     val cloudOff: Boolean by lazy { cloud == "off" || cloud.startsWith("{") && runCatching { org.json.JSONObject(cloud).optBoolean("off") }.getOrDefault(false) }
     /** What of its saves goes to the cloud. Null: all of them. */
@@ -410,6 +424,9 @@ data class GameEntry(
     val cloudNote: String get() = if (!cloud.startsWith("{")) "" else runCatching { org.json.JSONObject(cloud).optString("note") }.getOrDefault("")
     /** The hash of the list a copy has to fit. */
     val copyList: String get() = runCatching { org.json.JSONObject(requiresCopy).optString("of") }.getOrDefault("")
+    /** It needs the same copy as [other], or one that the launcher makes out of that ([com.paradox.launcher.bring.MakersFiles]). Not every word about it has to be the same. */
+    fun sameCopy(other: GameEntry): Boolean = if (requiresCopy.isBlank() || other.requiresCopy.isBlank()) requiresCopy.isBlank() == other.requiresCopy.isBlank()
+        else copyList == other.copyList && copyName == other.copyName || runCatching { org.json.JSONObject(requiresCopy).getJSONObject("follows").has(other.copyName) }.getOrDefault(false)
     /** "Islands 1.4": the copy it needs. */
     val copyName: String get() = runCatching { org.json.JSONObject(requiresCopy).optString("title") }.getOrDefault("").ifBlank { title }
 
@@ -479,6 +496,8 @@ data class LauncherSettings(
     val autoUpdateCheck: Boolean = true,
     /** Small updates of installed games load by themselves ([com.paradox.launcher.update.AutoUpdate]). */
     val autoUpdateGames: Boolean = true,
+    /** A pack that arrives somewhere on this device comes into the library by itself ([com.paradox.launcher.bring.Arrivals]). */
+    val takeArrivals: Boolean = true,
     /** Defaults every game inherits unless it overrides a key. */
     val globalProfile: GameProfile = GameProfile(),
     /** The title music of the game somebody stays on. Never without [uiSoundsEnabled]. */

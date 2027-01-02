@@ -550,8 +550,25 @@ static int32_t sdk_next_touch(ParadoxTouch* out) {
     return out && open_touches.next(*out) ? 1 : 0;
 }
 
+/* The last thing the game logged as an error: why it gives up, when it does. It is written down at once, for a process that
+ * is gone a moment later. */
+static std::mutex last_words_mutex;
+static std::string last_words;
+static std::string last_words_file;
+static int last_words_left = 0;
+
 static void sdk_log(int32_t level, const char* message) {
-    if (message) __android_log_print(level, kTag, "%s", message);
+    if (!message) return;
+    __android_log_print(level, kTag, "%s", message);
+    if (level < ANDROID_LOG_ERROR) return;
+    std::lock_guard lock(last_words_mutex);
+    last_words = std::string(message).substr(0, 500);
+    if (last_words_file.empty() || last_words_left <= 0) return;
+    last_words_left--;
+    if (FILE* f = fopen(last_words_file.c_str(), "wb")) {
+        fwrite(last_words.data(), 1, last_words.size(), f);
+        fclose(f);
+    }
 }
 
 struct PortEntry {
@@ -908,6 +925,13 @@ static jstring native_mount_and_prepare(
     }
     presented_frames.store(0, std::memory_order_relaxed);
     exit_request.store(no_exit_request);
+    {
+        std::lock_guard lock(last_words_mutex);
+        last_words.clear();
+        last_words_file = exec_dir + "/last_words.txt";
+        last_words_left = 200;
+        remove(last_words_file.c_str());
+    }
     for (auto& slot : gamepads) { set_gamepad(slot, 0, 0); slot.latched.store(0); }
 
     std::string summary = "OK | bins=" + std::to_string(extracted_bins) + " | " + mods_summary + " | " +
@@ -1030,7 +1054,14 @@ static jstring native_run_port(JNIEnv* env, jobject, jstring j_path, jstring j_v
     pthread_join(thread, nullptr);
     __android_log_print(ANDROID_LOG_INFO, kTag, "%s returned %d", symbol.c_str(), entry.result);
     sdk_set_layout_listener(nullptr, nullptr);
-    dlclose(lib);
+    // The library stays: a thread of the game may still be in it, and a signal handler of it may still be known to the system.
+    // Unloaded, either of them ends this process, and the page that says why the game did not start goes with it.
+    // It gave up before its first picture: the player hears it as a failed start, not as "it closed".
+    if (entry.result != 0 && presented_frames.load(std::memory_order_relaxed) == 0) {
+        std::lock_guard lock(last_words_mutex);
+        if (last_words.rfind("Not started:", 0) == 0) return fail(last_words);
+        return fail("The game gave up with " + std::to_string(entry.result) + (last_words.empty() ? "" : ": " + last_words));
+    }
     return nullptr;
 }
 
@@ -1190,6 +1221,14 @@ static jstring native_disc_build(JNIEnv* env, jobject, jstring j_disc, jstring j
     return to_java(env, message.empty() ? "failed" : message);
 }
 
+/** null when this share of the pack is as it was made, else why not. Who made it is another question: a player's own copy is signed by nobody. */
+static jstring native_pack_whole(JNIEnv* env, jobject, jstring j_path, jint part, jint parts) {
+    std::string path = jstr_to_std(env, j_path);
+    if (paradox_pack_whole(path.c_str(), nullptr, static_cast<uint32_t>(part), static_cast<uint32_t>(parts)) == 0) return nullptr;
+    std::string message = last_vfs_message();
+    return to_java(env, message.empty() ? "failed" : message);
+}
+
 /** "=" and the root when the player's copy fits the game, else why not. */
 static jstring native_copy_check(JNIEnv* env, jobject, jstring j_pack, jstring j_data) {
     if (trust == Trust::unset) return to_java(env, "the launcher has no publisher key");
@@ -1198,6 +1237,25 @@ static jstring native_copy_check(JNIEnv* env, jobject, jstring j_pack, jstring j
     if (paradox_copy_check(pack.c_str(), trust == Trust::anything ? nullptr : publisher_key.c_str(), data.c_str(), root + 1) == 0) return to_java(env, root);
     std::string message = last_vfs_message();
     return to_java(env, message.empty() ? "failed" : message);
+}
+
+/** "=" and a JSON list of what the player's file lacks for the game, else why that can't be said. */
+static jstring native_copy_gap(JNIEnv* env, jobject, jstring j_pack, jstring j_theirs) {
+    if (trust == Trust::unset) return to_java(env, "the launcher has no publisher key");
+    std::string pack = jstr_to_std(env, j_pack), theirs = jstr_to_std(env, j_theirs);
+    const char* key = trust == Trust::anything ? nullptr : publisher_key.c_str();
+    std::vector<char> text(1 << 16);
+    ptrdiff_t n = paradox_copy_gap(pack.c_str(), key, theirs.c_str(), text.data() + 1, text.size() - 1);
+    if (n >= 0 && static_cast<size_t>(n) + 2 > text.size()) {
+        text.resize(static_cast<size_t>(n) + 2);
+        n = paradox_copy_gap(pack.c_str(), key, theirs.c_str(), text.data() + 1, text.size() - 1);
+    }
+    if (n < 0 || static_cast<size_t>(n) + 2 > text.size()) {
+        std::string message = last_vfs_message();
+        return to_java(env, message.empty() ? "failed" : message);
+    }
+    text[0] = '=';
+    return to_java(env, std::string(text.data(), static_cast<size_t>(n) + 1));
 }
 
 static jlongArray native_disc_progress(JNIEnv* env, jobject) {
@@ -1215,6 +1273,7 @@ static const JNINativeMethod kBridgeMethods[] = {
     {"nativeSetTrust", "(Ljava/lang/String;Z)V", reinterpret_cast<void*>(native_set_trust)},
     {"nativePackCheck", "(Ljava/lang/String;)Ljava/lang/String;", reinterpret_cast<void*>(native_pack_check)},
     {"nativePackRoot", "(Ljava/lang/String;)Ljava/lang/String;", reinterpret_cast<void*>(native_pack_root)},
+    {"nativePackWhole", "(Ljava/lang/String;II)Ljava/lang/String;", reinterpret_cast<void*>(native_pack_whole)},
     {"nativeSqueeze", "([BII)[B", reinterpret_cast<void*>(native_squeeze)},
     {"nativeExpand", "([BII)[B", reinterpret_cast<void*>(native_expand)},
     {"nativePackLook", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", reinterpret_cast<void*>(native_pack_look)},
@@ -1223,6 +1282,7 @@ static const JNINativeMethod kBridgeMethods[] = {
     {"nativeDiscProbe", "(Ljava/lang/String;)Ljava/lang/String;", reinterpret_cast<void*>(native_disc_probe)},
     {"nativeDiscBuild", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", reinterpret_cast<void*>(native_disc_build)},
     {"nativeCopyCheck", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", reinterpret_cast<void*>(native_copy_check)},
+    {"nativeCopyGap", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", reinterpret_cast<void*>(native_copy_gap)},
     {"nativeDiscProgress", "()[J", reinterpret_cast<void*>(native_disc_progress)},
     {"nativeDiscCancel", "()V", reinterpret_cast<void*>(native_disc_cancel)},
     {"nativeMountAndPrepare",

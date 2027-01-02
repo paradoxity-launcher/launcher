@@ -35,6 +35,7 @@ import com.paradox.launcher.parts.ListWindow
 import com.paradox.launcher.parts.LocalInWindow
 import com.paradox.launcher.parts.Panel
 import com.paradox.launcher.parts.PanelKind
+import com.paradox.launcher.parts.ProblemWindow
 import com.paradox.launcher.parts.QuestionWindow
 import com.paradox.launcher.parts.RowLine
 import com.paradox.launcher.parts.SignOn
@@ -70,6 +71,11 @@ internal fun BoxScope.Lists(lists: SheetController, look: Look, tick: Any? = nul
         key(stack.size, typing != null) {
             when {
                 typing != null && spec != null -> NumberWindow(lists, "${list.title}: Custom", spec, typing)
+                list.question && list.exact.isNotEmpty() -> Dark(0.66f, lists::back) {
+                    ProblemWindow(list.title, list.text, list.exact, list.rows.getOrNull(open.focus)?.text.orEmpty()) {
+                        list.rows.forEachIndexed { i, r -> BigButton(r.label, i == open.focus, { lists.tap(i) }) }
+                    }
+                }
                 list.question -> Dark(0.66f, lists::back) {
                     QuestionWindow(list.title, list.text, list.rows.getOrNull(open.focus)?.text?.takeIf { list.rows.any { r -> r.text.isNotEmpty() } },
                         wide = list.rows.any { it.value.isNotEmpty() }, more = if (list.lines.isEmpty()) null else ({ for (l in list.lines) Words(l.words, ink = LocalSkin.current.skin.colours.let { if (l.dim) it.dim else it.ink }, align = TextAlign.Center) })) {

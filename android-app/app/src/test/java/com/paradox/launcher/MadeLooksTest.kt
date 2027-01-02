@@ -91,13 +91,13 @@ class MadeLooksTest {
     /** Runs a queue whose games answer when the test says so. */
     private inner class Bench(private val able: (GameEntry) -> Boolean = { true }) {
         @Volatile var copy = "old copy"
-        val begun = ArrayList<String>(); val open = HashMap<String, CompletableDeferred<Made>>(); var done = 0; var ends = 0
+        val begun = ArrayList<String>(); val open = HashMap<String, CompletableDeferred<Made>>(); var done = 0; var ends = 0; val plain = ArrayList<String>()
         val looks = looks()
         val queue = SkinQueue(scope, looks, File(dir.root, "room"), { copy }, { g, into ->
             fill(into); val answer = CompletableDeferred<Made>()
             synchronized(begun) { begun += g.id; open[g.id] = answer }
             answer.await()
-        }, { ends++ }, able) { done++ }
+        }, { ends++ }, able, { g, c -> plain += "${g.id} $c" }) { done++ }
         fun wait(what: String, isSo: () -> Boolean) { val until = System.currentTimeMillis() + 5_000; while (!isSo()) { assertTrue(what, System.currentTimeMillis() < until); Thread.sleep(5) } }
         fun begins(id: String, times: Int = 1) = wait("$id begins") { synchronized(begun) { begun.count { it == id } == times && open.containsKey(id) } }
         fun says(id: String, m: Made) = synchronized(begun) { open.remove(id)!! }.complete(m)
@@ -116,11 +116,14 @@ class MadeLooksTest {
 
     /** A copy that was made before the game asked for its pictures can't give them. The next one can, and nobody has to know about it. */
     @Test fun anotherCopyOfTheGameIsAskedAnew() {
-        repeat(3) { looks().begins("a", "1", "old copy") }
+        repeat(3) { looks().begins("a", "1", "old copy") }; repeat(2) { looks().begins("a", "1", "new copy") }
         val b = Bench()
         b.queue.look(listOf(game("a", "1"))); Thread.sleep(50); assertEquals("this one was asked often enough", 0, b.begun.size)
         b.copy = "new copy"; b.queue.look(listOf(game("a", "1"))); b.begins("a"); b.says("a", Made.No("not yet")); b.wait("it ends") { !File(dir.root, "room").exists() }
-        b.copy = "newer copy"; b.queue.look(listOf(game("a", "1"))); b.begins("a", 2); b.says("a", Made.Done); b.wait("it is there") { b.done == 1 }
+        b.wait("the player can hear why") { b.plain == listOf("a new copy") }
+        b.copy = "one more"; b.queue.look(listOf(game("a", "1"))); b.begins("a", 2); b.says("a", Made.No("no memory now")); b.wait("it ends") { !File(dir.root, "room").exists() }
+        b.copy = "newer copy"; b.queue.look(listOf(game("a", "1"))); b.begins("a", 3); b.says("a", Made.Done); b.wait("it is there") { b.done == 1 }
+        assertEquals("nothing to say about one that came, or that is tried again", 1, b.plain.size)
     }
 
     @Test fun aGameThatStartsStopsItAndItBeginsAgainLater() {

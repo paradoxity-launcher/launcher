@@ -705,7 +705,9 @@ mod disc_ffi {
 
     /// Builds a data pack (blocking). `spec` is port.json's `requires_disc` plus `game` and
     /// `title`. With `spec.repack` = the root of a data pack this device built, `disc` is that
-    /// pack and is packed again. Returns 0, or -1 (see `paradox_last_error`). Progress: `paradox_disc_progress`.
+    /// pack and is packed again. With `spec.whole`, `disc` is a complete game and only the player's part stays in it
+    /// ([`crate::part::keep_data`]); `spec.pack` is then the game's new pack when it is made of a player's copy, and `spec.brought` a folder with what
+    /// that copy lacks ([`paradox_copy_gap`]), each file named by its hash. `out` isn't used. Returns 0, or -1 (see `paradox_last_error`). Progress: `paradox_disc_progress`.
     #[no_mangle]
     pub unsafe extern "C" fn paradox_disc_build(disc: *const c_char, out: *const c_char, spec: *const c_char) -> c_int {
         let (Some(disc), Some(out), Some(spec)) = (c_str(disc), c_str(out), c_str(spec)) else {
@@ -735,7 +737,17 @@ mod disc_ffi {
             TOTAL.store(t, Ordering::Relaxed);
         };
         let old = s("repack");
-        let result = if old.is_empty() {
+        let result = if v.get("whole").and_then(|w| w.as_bool()).unwrap_or(false) {
+            use crate::part::{keep_data, Wants};
+            let (pack, brought) = (s("pack"), s("brought"));
+            let brought = (!brought.is_empty()).then(|| Path::new(&brought));
+            let kept = if pack.is_empty() {
+                keep_data(Path::new(disc), &Wants::Disc(&spec), &progress, &CANCEL)
+            } else {
+                Wants::of_copy(Path::new(&pack)).and_then(|(needs, ours)| keep_data(Path::new(disc), &Wants::Copy(&needs, &ours, brought), &progress, &CANCEL))
+            };
+            return match kept { Ok(()) => 0, Err(e) => { set_error(e.to_string()); -1 } };
+        } else if old.is_empty() {
             crate::disc::build_data_pack(Path::new(disc), Path::new(out), &spec, &progress, &CANCEL)
         } else {
             let mut root = [0u8; 32];
@@ -750,6 +762,31 @@ mod disc_ffi {
         };
         match result {
             Ok(_) => 0,
+            Err(e) => {
+                set_error(e.to_string());
+                -1
+            }
+        }
+    }
+
+    /// Reads one of `parts` shares of the pack at `path` and compares it with what went in ([`ParadoxVfs::verify_part`], blocking). A
+    /// signature says who made a pack. Only this says that nothing in the middle of it is missing. Returns 0, or -1 (see `paradox_last_error`).
+    #[no_mangle]
+    pub unsafe extern "C" fn paradox_pack_whole(path: *const c_char, publisher_key: *const c_char, part: u32, parts: u32) -> c_int {
+        let Some(path) = c_str(path) else {
+            set_error("null argument");
+            return -1;
+        };
+        let read = c_str(publisher_key)
+            .map(crate::trust::parse_publisher_key)
+            .transpose()
+            .and_then(|key| match key {
+                Some(key) => ParadoxVfs::mount_trusted(Path::new(path), None, 0, key),
+                None => ParadoxVfs::mount(Path::new(path), None, 0),
+            })
+            .and_then(|vfs| vfs.verify_part(part, parts));
+        match read {
+            Ok(()) => 0,
             Err(e) => {
                 set_error(e.to_string());
                 -1
@@ -784,6 +821,25 @@ mod disc_ffi {
                 *root.add(64) = 0;
                 0
             }
+            Err(e) => {
+                set_error(e.to_string());
+                -1
+            }
+        }
+    }
+
+    /// What the player's file `theirs` lacks for the game's `pack`, as JSON: `[{"path","size","blake3","at","must"}]` ([`crate::needs::gap`]).
+    /// Buffer contract as `paradox_vfs_list_dir`; -1 on error.
+    #[no_mangle]
+    pub unsafe extern "C" fn paradox_copy_gap(pack: *const c_char, publisher_key: *const c_char, theirs: *const c_char, buf: *mut c_char, cap: usize) -> isize {
+        let (Some(pack), Some(theirs)) = (c_str(pack), c_str(theirs)) else {
+            set_error("null argument");
+            return -1;
+        };
+        let found = c_str(publisher_key).map(crate::trust::parse_publisher_key).transpose()
+            .and_then(|key| crate::needs::gap(Path::new(pack), key, Path::new(theirs))).and_then(|l| Ok(serde_json::to_string(&l)?));
+        match found {
+            Ok(json) => copy_out(&json, buf, cap),
             Err(e) => {
                 set_error(e.to_string());
                 -1

@@ -6,7 +6,10 @@ import com.paradox.launcher.home.HomeButton
 import com.paradox.launcher.home.HomeDo
 import com.paradox.launcher.home.HomePage
 import com.paradox.launcher.home.HomePages
+import com.paradox.launcher.gpack.WholeFiles
+import com.paradox.launcher.update.FeedClient
 import com.paradox.launcher.model.AchievementItem
+import com.paradox.launcher.model.Broken
 import com.paradox.launcher.model.GameEntry
 import com.paradox.launcher.model.GpackProfileKind
 import com.paradox.launcher.model.LookSource
@@ -22,6 +25,7 @@ import com.paradox.launcher.social.Social
 import com.paradox.launcher.update.UpdatePhase
 import com.paradox.launcher.update.UpdateProgress
 import com.paradox.launcher.update.UpdatesState
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -63,7 +67,7 @@ class HomePagesTest {
         assertEquals("Waiting | Options" to "Another download goes first. This one follows by itself.", of(page(remote, UpdatesState(running = "x", waiting = listOf("g")))))
         val loading = UpdateProgress(UpdatePhase.DOWNLOADING, 173L shl 20, 412L shl 20, 8L shl 20)
         val p = page(remote, UpdatesState(running = "g", progress = loading))
-        assertEquals("Pause, 41 % | Options" to "Downloading. 173 MB of 412 MB, 8 MB/s, 30 s", of(p))
+        assertEquals("Pause, 41 % | Options" to "Downloading. 173 MB of 412 MB, 8 MB/\u2060s, 30 s", of(p))
         assertEquals(0.42f, p.buttons[0].part!!, 0.01f)
         assertEquals("a speed nobody knows", "Downloading. 173 MB of 412 MB", page(remote, UpdatesState(running = "g", progress = loading.copy(bytesPerSecond = 0))).reason())
         val last = page(remote, UpdatesState(running = "g", progress = UpdateProgress(UpdatePhase.FINISHING, 1, 1)))
@@ -72,7 +76,21 @@ class HomePagesTest {
         assertEquals("Stop, 45 % | Options" to "Reading your disc. It is read only once.", of(page(game.copy(requiresDisc = "{}"), disc = DiscBuild("g", "x", 45, 100))))
         assertEquals("Can't be played | Options" to "The game itself is missing. This file holds only its data.", of(page(game.copy(entryLib = "", entrySymbol = ""))))
         assertEquals("Can't be played | Options" to "It can't be started. This pack was changed after its publisher signed it.", of(page(game.copy(refusal = "this pack was changed after its publisher signed it"))))
+        // Everything was in its file, and that one can't be started. Ours comes beside it and needs more, so the page says so before the download.
+        val ours = FeedClient.parseCatalog(JSONObject("""{"format":1,"serial":3,"games":[{"id":"g","kind":"game","title":"T","version":"3","build":"cccccccccccccccccccc","size":49774740,"sha256":"00","pack":"a","index":"b","index_size":1,"index_sha256":"00","copy":"Islands 1.4"}]}"""))
+        fun refused(g: GameEntry) = page(g, UpdatesState(available = UpdatesState.offers(ours, listOf(g.copy(archivePath = "g.paradox")))))
+        assertEquals("Get the original, 47 MB | Options" to "It can't be started. This pack is not signed by this launcher's publisher. The original uses the game in this file.",
+            of(refused(game.copy(refusal = "this pack is not signed by this launcher's publisher"))))
+        assertEquals("Get the original, 47 MB | Options", of(refused(game.copy(refusal = WholeFiles.REFUSAL, broken = Broken.GAME))).first)
+        assertEquals("Get it again, 47 MB | Options", of(refused(game.copy(refusal = WholeFiles.REFUSAL, broken = Broken.GAME, requiresCopy = """{"title":"Islands 1.4"}"""))).first)
+        assertTrue("one that runs is left alone", refused(game).ready)
         assertFalse(p.ready); assertEquals("two buttons and a sentence", 3, p.lines)
+        // A file that was read to its end and is damaged: the page asks for exactly that one.
+        assertEquals("Add your copy | Options" to "Your copy is damaged. Copy it onto this device again.", of(page(game.copy(requiresCopy = """{"title":"Islands 1.4"}""", dataPackPath = "x", broken = Broken.DATA))))
+        assertEquals("Add disc | Options" to "Its data is damaged. It is made from your disc image once more.", of(page(game.copy(requiresDisc = "{}", dataPackPath = "x", broken = Broken.DATA))))
+        // Data that came along from another device: not "Play" and then a refusal.
+        assertEquals("Add disc | Options" to "Its data isn't from this device. Add your disc image here, too.", of(page(game.copy(requiresDisc = "{}", dataPackPath = "x", discUnsure = true))))
+        assertEquals("Can't be played | Options" to "It can't be started. Its file is damaged, so get it again.", of(page(game.copy(refusal = WholeFiles.REFUSAL, broken = Broken.GAME))))
     }
 
     /** Nobody downloads something and only then hears that they need a disc or a copy from a PC. */

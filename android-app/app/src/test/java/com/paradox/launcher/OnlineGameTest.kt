@@ -37,6 +37,20 @@ class OnlineGameTest {
         }
     }
 
+    /** Both said yes to playing together, and the friend's game is still loading: that is said instead of a line that something doesn't connect. */
+    @Test fun theFriendsGameIsStillLoading() {
+        val g = OnlineGame("mika") { news += it }
+        g.waits("Their game is starting"); assertEquals("first the network itself", "Connecting to ParadoxNet", g.view.cover)
+        g.network(true); assertEquals("Their game is starting", g.view.cover); assertNull(g.view.over); assertEquals(2, g.role)
+        g.waits(""); assertEquals("Connecting", g.view.cover)
+        g.waits("Their game is starting"); g.seat(room("mika", host = false)); g.waits(""); g.heard(say("joining")); assertEquals("Connecting", g.view.cover)
+        g.heard(say("together")); assertNull(g.view.cover)
+        // A game that goes over while it runs: the player goes on in their own until then.
+        val own = OnlineGame("", live = true) { news += it }
+        own.waits("Waiting for @mika"); assertEquals("Waiting for @mika", own.view.line); assertNull(own.view.cover); assertEquals("still their own game", 0, own.role); assertFalse(own.view.watching)
+        own.waits(""); assertEquals("", own.view.line)
+    }
+
     @Test fun aVisitFromStartToEnd() {
         val g = OnlineGame("mika") { news += it }
         assertEquals("a visit before anything else happens", 2, g.role)
@@ -125,7 +139,7 @@ class OnlineGameTest {
             override fun take(link: Int, into: ByteArray) = -1
             override fun heard(link: Int, from: ByteArray, size: Int) = false
         }
-        val way = PlayLink(room("mika", true), port, { tries += System.nanoTime(); NetPipe(NetAddress("127.0.0.1", 1, "ab".repeat(32))) })
+        val way = PlayLink(room("mika", true), port, pipe = { tries += System.nanoTime(); NetPipe(NetAddress("127.0.0.1", 1, "ab".repeat(32))) })
         Thread.sleep(200); assertEquals("the game doesn't listen yet", 0, tries.size)
         listens = true
         Thread.sleep(3_000)

@@ -418,9 +418,8 @@ class MainActivity : ComponentActivity() {
             // The layout decides Confirm now; true tells the runner that a Nintendo pad it switches to confirms on A.
             confirmRight = true,
             localPlayers = game.multiplayer?.takeIf { it.local }?.maxPlayers ?: 1,
-            touchSkinPath = game.touchSkinPath,
             touchSkin = game.touchSkin,
-            dataPack = game.dataPackPath.orEmpty(),
+            dataPack = game.ownData.orEmpty(),
             dataPackRoot = viewModel.dataPins.rootOf(game.id),
             extra = viewModel.launchExtras(game),
             sounds = st.settings.uiSoundsEnabled,
@@ -449,6 +448,7 @@ class MainActivity : ComponentActivity() {
             context = this,
             gameId = game.id,
             gameTitle = game.title,
+            version = game.version,
             engine = game.engine,
             archivePath = game.archivePath.orEmpty(),
             entryLib = game.entryLib,

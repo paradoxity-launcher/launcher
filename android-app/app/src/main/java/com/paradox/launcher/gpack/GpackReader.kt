@@ -2,6 +2,7 @@
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
 package com.paradox.launcher.gpack
 
+import com.paradox.launcher.bring.Arrivals
 import com.paradox.launcher.library.FileSearch
 import com.paradox.launcher.library.QuietFolders
 import com.paradox.launcher.model.AchievementItem
@@ -35,13 +36,17 @@ object GpackReader {
     val MAGIC_GPACK: ByteArray = "GPACK01".toByteArray(Charsets.US_ASCII) + 0
     private const val HEADER_SIZE = 80
     private const val MAX_ART_BYTES = 32L shl 20
-
-    /** Where art embedded in packs is unpacked to (set once by the app; null: embedded art unused). */
-    @Volatile var artCacheDir: File? = null
+    private const val DAY = 24 * 60 * 60 * 1000L
 
     /**
-     * One art slot of QuickMeta `art`: an embedded blob `{offset, len, mime}` (copied once to
-     * [artCacheDir]) or, from older tools, a path next to the pack.
+     * Where art embedded in packs is unpacked to (set once by the app; null: embedded art unused). Never a place that Android
+     * clears by itself: the launcher remembers where the pictures are.
+     */
+    @Volatile var artDir: File? = null
+
+    /**
+     * One art slot of QuickMeta `art`, as a file: an embedded blob `{offset, len, mime}` (copied once to
+     * [artDir]) or, from older tools, a path next to the pack.
      */
     fun artPath(pack: File, art: JSONObject?, slot: String): String? {
         if (art == null) return null
@@ -50,11 +55,33 @@ object GpackReader {
         return File(pack.parentFile, rel).takeIf { it.isFile }?.absolutePath
     }
 
-    private fun embeddedArt(pack: File, blob: JSONObject, slot: String): String? {
-        val dir = artCacheDir ?: return null
+    /** What is in one art slot, straight out of the pack: for what a game must never be without, because a copy of it could be gone. */
+    fun art(pack: File, slot: String): ByteArray? = runCatching {
+        val art = readQuickMeta(pack)?.second?.optJSONObject("art") ?: return null
+        art.optJSONObject(slot)?.let { return bytesOf(pack, it) }
+        art.optString(slot).takeIf { it.isNotBlank() }?.let { File(pack.parentFile, it) }?.takeIf { it.length() in 1..MAX_ART_BYTES }?.readBytes()
+    }.getOrNull()
+
+    private fun bytesOf(pack: File, blob: JSONObject): ByteArray? {
         val offset = blob.optLong("offset", -1)
         val len = blob.optLong("len", 0)
         if (offset < HEADER_SIZE || len <= 0 || len > MAX_ART_BYTES || offset + len > pack.length()) return null
+        return ByteArray(len.toInt()).also { bytes -> RandomAccessFile(pack, "r").use { raf -> raf.seek(offset); raf.readFully(bytes) } }
+    }
+
+    /**
+     * Throws away the pictures no game has any more: every version of a game brings its own. Only what has been lying there for a day:
+     * somebody may be looking at a pack that is not one of the games yet.
+     */
+    fun tidyArt(games: List<GameEntry>, now: Long = System.currentTimeMillis()) {
+        val used = games.flatMapTo(HashSet()) { listOfNotNull(it.coverImagePath, it.fanartImagePath, it.logoImagePath) }
+        artDir?.listFiles()?.forEach { if (it.absolutePath !in used && now - it.lastModified() > DAY) it.delete() }
+    }
+
+    private fun embeddedArt(pack: File, blob: JSONObject, slot: String): String? {
+        val dir = artDir ?: return null
+        val offset = blob.optLong("offset", -1)
+        val len = blob.optLong("len", 0)
         val ext = when (blob.optString("mime")) {
             "image/png" -> "png"
             "image/webp" -> "webp"
@@ -66,12 +93,8 @@ object GpackReader {
         val out = File(dir, "${pack.nameWithoutExtension.take(40)}_${slot}_$key.$ext")
         if (out.isFile && out.length() == len) return out.absolutePath
         return runCatching {
+            val bytes = bytesOf(pack, blob) ?: return null
             dir.mkdirs()
-            val bytes = ByteArray(len.toInt())
-            RandomAccessFile(pack, "r").use { raf ->
-                raf.seek(offset)
-                raf.readFully(bytes)
-            }
             val tmp = File(dir, out.name + ".tmp")
             tmp.writeBytes(bytes)
             if (!tmp.renameTo(out)) {
@@ -195,8 +218,7 @@ object GpackReader {
             val modsDir = parentDir?.let { File(it, "mods") }
             val beside = modsDir?.listFiles()?.filter { isPackName(it.name) && it.isFile }.orEmpty()
             val sideloaded = beside.mapNotNull { inspectMod(it) }.filter { ModHome.found(it, id) }
-            val touchSkinJson = json.optJSONObject("touch_skin")
-            val touchSkinPath = touchSkinJson?.let { artPath(file, art, "touch") }.orEmpty()
+            val touchSkin = json.optJSONObject("touch_skin")?.takeIf { art?.has("touch") == true }
             val dataPack = sideCar(parentDir, id, file, ".data.paradox")
             GameEntry(
                 id = id,
@@ -238,8 +260,7 @@ object GpackReader {
                 tuningPresets = readTuning(json),
                 hasBenchmark = json.optJSONObject("tuning")?.optBoolean("benchmark", false) == true,
                 // Both or neither: a sheet without its map (or the reverse) draws nothing.
-                touchSkinPath = touchSkinPath,
-                touchSkin = if (touchSkinPath.isNotEmpty()) touchSkinJson!!.toString() else "",
+                touchSkin = touchSkin?.toString().orEmpty(),
                 version = json.optString("version", ""),
                 build = json.optString("content_hash", ""),
                 looks = inOrder(beside.mapNotNull(::inspectLook), id, file.absolutePath,
@@ -253,6 +274,7 @@ object GpackReader {
                 needsMemoryGb = json.optJSONObject("needs")?.optInt("memory_gb", 0)?.coerceAtLeast(0) ?: 0,
                 startSeconds = json.optInt("start_seconds", 0).coerceIn(0, 1200),
                 colour = colour(json.optString("touch_accent")),
+                lessMemory = json.optJSONObject("needs")?.optBoolean("less_memory") == true,
                 needsRoomMb = json.optJSONObject("needs")?.optInt("room_mb", 0)?.coerceAtLeast(0) ?: 0,
                 dataPackPath = dataPack,
                 dataPackOld = dataPack != null && packVersion(File(dataPack)) == 1,
@@ -376,15 +398,19 @@ object GpackReader {
 
     fun scanDirectories(paths: List<String>, quiet: QuietFolders? = null): List<GameEntry> = read(filesIn(paths, quiet))
 
-    /** The games in these files. The first one of an id counts. */
-    fun read(files: List<File>): List<GameEntry> {
-        val found = mutableListOf<GameEntry>()
-        val seenIds = mutableSetOf<String>()
+    /**
+     * The games in these files. When several files hold the same game, the one counts that can be played: nobody refuses it ([refused], only asked
+     * then), and nothing is missing for it. Of those the newest, and of the same version the first.
+     */
+    fun read(files: List<File>, refused: (File) -> Boolean = { false }): List<GameEntry> {
+        val all = LinkedHashMap<String, MutableList<GameEntry>>()
         val looks = mutableListOf<Pair<String, LookSource>>()
         files.forEach { file ->
             val game = inspectArchive(file)
-            if (game == null) inspectLook(file)?.let { looks += it } else if (seenIds.add(game.id)) found += game
+            if (game == null) inspectLook(file)?.let { looks += it } else all.getOrPut(game.id) { mutableListOf() } += game
         }
+        val found = all.values.map { same -> if (same.size == 1) same[0] else same.sortedWith(compareBy<GameEntry>({ it.archiveOnly || refused(File(it.archivePath!!)) }, { !it.whole && it.dataPackPath == null })
+            .then { a, b -> Arrivals.compareNumbers(b.version, a.version) })[0] }
         return if (looks.isEmpty()) found else found.map { it.copy(looks = inOrder(looks, it.id, it.archivePath.orEmpty(), it.looks)) }
     }
 

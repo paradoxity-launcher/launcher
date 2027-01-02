@@ -397,10 +397,19 @@ struct ModLayer {
     files: LayerFiles,
     /// Normalized `remove` entries; a trailing `/` covers a whole folder.
     removes: Vec<String>,
+    /// The player's data only: what the game's own pack leaves out of it or brings itself (its `remove`), written the same way.
+    without: Vec<String>,
 }
 
 impl ModLayer {
+    fn leaves_out(&self, norm: &str) -> bool {
+        self.without.iter().any(|r| remove_entry_covers(r, norm))
+    }
+
     fn lookup(&self, norm: &str) -> Option<Hit> {
+        if self.leaves_out(norm) {
+            return None;
+        }
         match &self.files {
             LayerFiles::Pack(p) => p.path_index.get(norm).map(|&i| Hit::Pack(Arc::clone(p), i)),
             LayerFiles::Folder { root, files, .. } => {
@@ -426,7 +435,7 @@ impl ModLayer {
 
     fn for_each_path(&self, mut f: impl FnMut(&str)) {
         match &self.files {
-            LayerFiles::Pack(p) => p.path_index.keys().for_each(|k| f(k)),
+            LayerFiles::Pack(p) => p.path_index.keys().filter(|k| !self.leaves_out(k)).for_each(|k| f(k)),
             LayerFiles::Folder { files, .. } => files.keys().for_each(|k| f(k)),
         }
     }
@@ -779,6 +788,9 @@ impl ParadoxVfs {
 
     /// Adds the disc data pack this device built itself, recognised by the root recorded then.
     /// It cannot carry a publisher signature, because it is made from the player's own disc.
+    ///
+    /// Its files go before those of the game's own pack, except the ones that pack names under `remove`: those count as not there,
+    /// and when our pack has a file of that name it is used instead. So an update can change or drop any file of the game's data.
     pub fn add_pinned_data(&self, path: &Path, root: [u8; 32]) -> Result<LayerInfo> {
         self.add_layer_checked(path, Check::Pinned(root))
     }
@@ -875,6 +887,13 @@ impl ParadoxVfs {
                 removes.push(entry);
             }
         }
+        let mut without = Vec::new();
+        if kind == PackKind::Data {
+            for r in &self.base.manifest.port.remove {
+                let norm = normalize_virtual_path(r)?;
+                if !norm.is_empty() { without.push(if r.ends_with('/') { format!("{norm}/") } else { norm }); }
+            }
+        }
         let base_matches = (!base_hash.is_empty()).then(|| base_hash == *self.base_content_hash());
         let info = LayerInfo {
             id: desc_id,
@@ -885,7 +904,7 @@ impl ParadoxVfs {
             skipped_native: skipped,
             base_matches,
         };
-        self.mods.write().unwrap().push(ModLayer { info: info.clone(), files, removes });
+        self.mods.write().unwrap().push(ModLayer { info: info.clone(), files, removes, without });
         Ok(info)
     }
 
@@ -1509,6 +1528,34 @@ impl ParadoxVfs {
             }
         }
         Ok(self.base.chunk_table.len() as u32)
+    }
+
+    /// Checks one of `parts` shares of the base pack the same way, on up to four threads. Whoever asks for one share after the other
+    /// knows how far it is, and can stop in between.
+    pub fn verify_part(&self, part: u32, parts: u32) -> Result<()> {
+        let all = self.base.chunk_table.len() as u64;
+        let edge = |n: u32| (all * n.min(parts) as u64 / parts.max(1) as u64) as u32;
+        let (next, end) = (AtomicU32::new(edge(part)), edge(part.saturating_add(1)));
+        let wrong: Mutex<Option<ParadoxError>> = Mutex::new(None);
+        std::thread::scope(|s| {
+            for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 4) {
+                s.spawn(|| {
+                    while wrong.lock().unwrap().is_none() {
+                        let chunk_id = next.fetch_add(1, Ordering::Relaxed);
+                        if chunk_id >= end {
+                            break;
+                        }
+                        let good = self
+                            .decompress_chunk_uncached(&self.base, chunk_id)
+                            .map(|raw| *blake3::hash(&raw).as_bytes() == self.base.chunk_table[chunk_id as usize].blake3_hash);
+                        if !good.is_ok_and(|same| same) {
+                            wrong.lock().unwrap().get_or_insert(ParadoxError::ChunkIntegrityError { chunk_id });
+                        }
+                    }
+                });
+            }
+        });
+        wrong.into_inner().unwrap().map_or(Ok(()), Err)
     }
 
     fn alloc_handle(&self, handle: OpenHandle) -> u64 {

@@ -147,15 +147,83 @@ class DataTest {
             }
         }
         val f = build()
-        GpackReader.artCacheDir = File(dir, "cache")
+        GpackReader.artDir = File(dir, "cache")
         val entry = GpackReader.inspectArchive(f)!!
         val cover = File(entry.coverImagePath!!)
         assertTrue(cover.name.endsWith(".png"))
         assertTrue(cover.readBytes().contentEquals(png))
         // Without a cache folder (or with a bad blob) the reader still lists the game.
-        GpackReader.artCacheDir = null
+        GpackReader.artDir = null
         assertNull(GpackReader.inspectArchive(f)!!.coverImagePath)
         dir.deleteRecursively()
+    }
+
+    /** A pack with [blobs] behind what `port.json` says, each in its art slot. */
+    private fun packWith(dir: File, name: String, meta: JSONObject, vararg blobs: Pair<String, ByteArray>): File {
+        var offsets = List(blobs.size) { 100L }
+        while (true) {
+            val art = JSONObject()
+            blobs.forEachIndexed { i, (slot, bytes) -> art.put(slot, JSONObject().put("offset", offsets[i]).put("len", bytes.size).put("mime", "image/png")) }
+            val f = pack(GpackReader.MAGIC_PARADOX, meta.put("art", art), name, dir)
+            val right = blobs.runningFold(f.length()) { at, (_, bytes) -> at + bytes.size }.dropLast(1)
+            if (right == offsets) return f.apply { blobs.forEach { appendBytes(it.second) } }
+            offsets = right
+        }
+    }
+
+    /**
+     * On 2026-12-31 Android emptied the launcher's cache while it was open, because the storage was nearly full. The copy of the button pictures
+     * lay there, and the next game had bare buttons. So there is no copy any more.
+     */
+    @Test fun thePicturesOfTheTouchButtonsComeStraightOutOfThePack() {
+        val dir = Files.createTempDirectory("touch").toFile()
+        val sheet = ByteArray(5000) { (it * 7).toByte() }
+        val cover = ByteArray(300) { it.toByte() }
+        val skin = JSONObject().put("scale", 3).put("pictures", JSONObject().put("disc", org.json.JSONArray(listOf(0, 0, 10, 10))))
+        try {
+            GpackReader.artDir = File(dir, "art")
+            val f = packWith(dir, "game.paradox", JSONObject().put("id", "game").put("title", "Game").put("touch_skin", skin), "cover" to cover, "touch" to sheet)
+            val game = GpackReader.inspectArchive(f)!!
+            assertEquals(3, JSONObject(game.touchSkin).getInt("scale"))
+            assertEquals("no copy of the sheet", listOf(File(game.coverImagePath!!).name), File(dir, "art").list()!!.toList())
+            // Everything that was unpacked is gone, and nobody has looked at the pack again.
+            assertTrue(File(dir, "art").deleteRecursively())
+            assertTrue(GpackReader.art(f, "touch")!!.contentEquals(sheet))
+            assertTrue(GpackReader.art(f, "cover")!!.contentEquals(cover))
+            assertNull(GpackReader.art(f, "logo"))
+            // The next look at the pack brings the others back.
+            assertTrue(File(GpackReader.inspectArchive(f)!!.coverImagePath!!).readBytes().contentEquals(cover))
+            // Older tools put the sheet beside the pack.
+            val beside = pack(GpackReader.MAGIC_PARADOX, JSONObject().put("id", "old").put("title", "Old").put("touch_skin", skin).put("art", JSONObject().put("touch", "old_touch.png")), "old.paradox", dir)
+            assertNull(GpackReader.art(beside, "touch"))
+            File(dir, "old_touch.png").writeBytes(sheet)
+            assertTrue(GpackReader.art(beside, "touch")!!.contentEquals(sheet))
+            // A game without a sheet, one that promises a sheet it doesn't have, and no pack at all.
+            assertEquals("", GpackReader.inspectArchive(pack(GpackReader.MAGIC_PARADOX, JSONObject().put("id", "x").put("title", "X").put("touch_skin", skin), "x.paradox", dir))!!.touchSkin)
+            f.writeBytes(f.readBytes().dropLast(10).toByteArray())
+            assertNull(GpackReader.art(f, "touch"))
+            assertNull(GpackReader.art(File(dir, "none.paradox"), "touch"))
+        } finally { GpackReader.artDir = null; dir.deleteRecursively() }
+    }
+
+    @Test fun picturesNoGameHasAnyMoreAreThrownAway() {
+        val dir = Files.createTempDirectory("tidy").toFile()
+        val art = File(dir, "art")
+        try {
+            GpackReader.artDir = art
+            val f = packWith(dir, "game.paradox", JSONObject().put("id", "game").put("title", "Game"), "cover" to ByteArray(30), "logo" to ByteArray(40))
+            val game = GpackReader.inspectArchive(f)!!
+            val before = File(art, "game_cover_0.png").apply { writeBytes(ByteArray(9)) }
+            val now = System.currentTimeMillis()
+            GpackReader.tidyArt(listOf(game), now)
+            assertTrue("somebody may just be looking at it", before.isFile)
+            GpackReader.tidyArt(listOf(game), now + 25 * 60 * 60 * 1000L)
+            assertFalse(before.exists())
+            assertEquals(2, art.list()!!.size)
+            assertTrue(File(game.coverImagePath!!).isFile && File(game.logoImagePath!!).isFile)
+            GpackReader.artDir = null
+            GpackReader.tidyArt(emptyList(), now)
+        } finally { GpackReader.artDir = null; dir.deleteRecursively() }
     }
 
     @Test fun launchConfigCarriesLayoutPolicy() {

@@ -49,6 +49,17 @@ data class Person(
 
 data class Invite(val from: String, val game: GameRef, val atMs: Long)
 
+/** A yes to an invite starts the game once, also when the network says it again after a break or when the player left the game meanwhile. */
+class YesOnce {
+    private val known = HashMap<Pair<String, String>, Long>()
+
+    /** The first one that is new. The others are no news any more either: one game starts, not two. */
+    fun new(all: List<Invite>): Invite? = all.filter { i -> known.put(i.from to i.game.id, i.atMs).let { it == null || kotlin.math.abs(it - i.atMs) > SAME_MS } }.firstOrNull()
+
+    /** The network counts in whole seconds, and every connection counts anew. */
+    private companion object { const val SAME_MS = 10_000L }
+}
+
 /** Why there is nobody to see. */
 enum class NetTrouble(val title: String, val text: String) {
     CLOSED("Not open yet", "Friends and invites come with it. Playing together on one device already works."),
@@ -72,6 +83,12 @@ data class Social(
     val invites: List<Invite> = emptyList(),
     /** Who was invited by the player, lately. */
     val invited: Set<String> = emptySet(),
+    /** They said yes to an invite of the player's and are on the way into that game. */
+    val coming: List<Invite> = emptyList(),
+    /** To whose invite the player said yes, as long as the two don't sit together. */
+    val going: Set<String> = emptySet(),
+    /** An invite can be taken before its game runs. An older network doesn't know that. */
+    val takes: Boolean = false,
     val blocked: List<String> = emptyList(),
     /** Only while not [open]. */
     val trouble: NetTrouble = NetTrouble.CLOSED,
@@ -99,6 +116,20 @@ data class Social(
     val online: Int get() = friends.count { it.being != Being.OFFLINE }
     fun person(name: String): Person? = (friends + requests).firstOrNull { it.name.equals(name, ignoreCase = true) }
     fun inviteOf(name: String): Invite? = invites.firstOrNull { it.from.equals(name, ignoreCase = true) }
+    fun goesTo(name: String): Boolean = going.any { it.equals(name, ignoreCase = true) }
+    fun isComing(name: String): Invite? = coming.firstOrNull { it.from.equals(name, ignoreCase = true) }
+
+    /** There is a place for another player in this friend's game. */
+    fun hasPlace(name: String, game: String): Boolean = person(name)?.let { it.being == Being.PLAYING && it.game?.id == game && it.free > 0 } == true
+
+    /** What somebody waits for who said yes while the friend's game isn't there yet. */
+    fun waitsFor(name: String, game: String): String = person(name).let { p ->
+        when {
+            p == null || p.being == Being.OFFLINE -> "They are away for a moment"
+            p.being == Being.PLAYING && p.game?.id != game -> "They are still in another game"
+            else -> "Their game is starting"
+        }
+    }
 }
 
 /** Travels as a number and shows in the reader's language. Never change the order. */
@@ -116,6 +147,7 @@ interface NetworkService {
     suspend fun accept(name: String): String
     suspend fun decline(name: String): String
     suspend fun invite(name: String, game: GameRef): String
+    /** No to a friend's invite, also after a yes. They are told. */
     suspend fun notNow(name: String): String
     suspend fun message(name: String, what: ReadyMessage): String
     suspend fun report(name: String, why: ReportReason): String
@@ -126,6 +158,10 @@ interface NetworkService {
     suspend fun forget(): Boolean
     /** Null: go on and start the game. Otherwise why not. */
     suspend fun join(name: String): String?
+    /** Yes to a friend's invite, also when their game doesn't run yet: they hear it, and theirs starts by itself. Answers like [join]. */
+    suspend fun come(name: String): String?
+    /** The player's own invite goes away again. */
+    suspend fun takeBack(name: String): String
     /** Somebody looks at their friends (1), or stops doing that (-1). Without a connection the next try then comes in seconds, not in minutes. */
     fun looks(by: Int) {}
 }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -24,7 +25,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.paradox.launcher.account.Mark
 import com.paradox.launcher.feel.Feel
 import com.paradox.launcher.parts.Act
@@ -100,7 +104,7 @@ internal fun BoxScope.Message(said: Said?, side: Int, middle: Boolean = false, d
 
 /**
  * News, one after the other. The circle comes first, the words roll out of it, and at the end back into it. An answer to the player's own press goes first.
- * Nothing here says yes: an invite only opens Friends.
+ * Nothing here says yes: an invite only opens the question, with Accept and Not now.
  *
  * [may]: now it can be read. [lower]: a message stands there. [press]: what an invite does, null where it can't be pressed. [asked]: whether it can be pressed right now.
  * [inTheWay]: something stands in the middle of the top edge.
@@ -118,6 +122,14 @@ internal fun BoxScope.Hailing(
     val rolled = remember { Animatable(0f) }
     val grown = remember { Animatable(0f) }
     val calm by rememberUpdatedState(LocalCalm.current)
+    // While nobody looks there are no pictures, and nothing can roll shut. It would still stand there minutes later, when the player comes back.
+    val dark = remember { booleanArrayOf(false) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner, hails) {
+        val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) { dark[0] = true; hails.away() } else if (e == Lifecycle.Event.ON_START) dark[0] = false }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o) }
+    }
     val now by rememberUpdatedState(at)
     val free by rememberUpdatedState(may && !lower)
     LaunchedEffect(hails) {
@@ -133,7 +145,7 @@ internal fun BoxScope.Hailing(
         suspend fun leave() {
             val h = on ?: return
             if (h.goal != null && rolled.value == 1f) feel.gone()
-            if (!calm) {
+            if (!calm && !dark[0]) {
                 rolled.animateTo(0f, tween(if (h.goal != null) 340 else 270))
                 if (h.goal == null) grown.animateTo(0f, tween(140))
             }

@@ -45,7 +45,8 @@ class DataPins(private val file: File, private val rootOfPack: (path: String) ->
         val root = known ?: rootOfPack(made.path) ?: return false
         val before = rootOf(gameId)
         save(load().put(gameId, root).put(gameId + BEFORE, before))
-        val moved = made.renameTo(final) || (final.delete() && made.renameTo(final))
+        // From another storage nothing can be moved, and then what is here stays: nobody knows yet whether a copy of the new one has room.
+        val moved = made.renameTo(final) || (made.parentFile == final.parentFile && final.delete() && made.renameTo(final))
         if (!moved) load().put(gameId, before)
         load().remove(gameId + BEFORE)
         save(load())
@@ -55,6 +56,10 @@ class DataPins(private val file: File, private val rootOfPack: (path: String) ->
     /** A copy brought from a PC fits one list of files ([list]: its hash). A game that needs other files has to look again. */
     @Synchronized
     fun fits(gameId: String, path: String, list: String): Boolean { settle(gameId, path); return load().optString(gameId + LIST) == list && matches(gameId, path) }
+
+    /** Disc data: only what this device made of a disc itself. */
+    @Synchronized
+    fun fits(gameId: String, path: String): Boolean { settle(gameId, path); return matches(gameId, path) }
 
     /** [root] was compared with [list], file by file. */
     @Synchronized

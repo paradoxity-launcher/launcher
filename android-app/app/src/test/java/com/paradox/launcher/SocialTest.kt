@@ -20,6 +20,9 @@ import com.paradox.launcher.input.Layers
 import com.paradox.launcher.keyboard.TextRequest
 import com.paradox.launcher.runner.PadPlayers
 import com.paradox.launcher.sheet.SheetController
+import com.paradox.launcher.social.Being
+import com.paradox.launcher.social.Invite
+import com.paradox.launcher.social.YesOnce
 import com.paradox.launcher.social.GameRef
 import com.paradox.launcher.social.MultiplayerController
 import com.paradox.launcher.social.MultiplayerHost
@@ -239,9 +242,68 @@ class SocialTest {
 
     private fun pick(id: String) { clock += 500; sheets.tap(sheets.top!!.rows.indexOfFirst { it.id == id }.also { assertTrue(id, it >= 0) }) }
     private fun has(id: String) = sheets.top!!.rows.any { it.id == id }
+    private val made get() = net as TestNetwork
+    private fun mika(being: Being, game: GameRef? = null) = made.change { s -> s.copy(friends = s.friends.map { if (it.name == "mika") it.copy(being = being, game = game, places = if (being == Being.PLAYING) 2 else 0, party = emptyList()) else it }) }
+
+    /** An invite is a question with a yes and a no, whatever the friend does at that moment. */
+    @Test fun anInviteIsTakenOrRefused() {
+        made.change { it.copy(takes = true) }
+        f.person("mika")
+        assertEquals(listOf("come", "notnow"), sheets.top!!.rows.take(2).map { it.id }); assertFalse("one yes, not two", has("join"))
+        sheets.press(a); assertEquals("a double press says nothing", emptyList<String>(), made.came)
+        clock += 500; sheets.press(a)
+        assertEquals(listOf("mika"), made.came); assertEquals("a", host.started); assertFalse("no second question: nothing closes", layers.any)
+        // Said yes: the way back is there until they sit together.
+        f.person("mika"); assertFalse(has("come")); assertFalse(has("join")); pick("notnow"); assertFalse(net.state.value.goesTo("mika"))
+        // In the launcher, offline for a moment, or still in another game.
+        for ((being, game, says) in listOf(Triple(Being.ONLINE, null, "The game starts for both of you."), Triple(Being.OFFLINE, null, "The game starts for both of you."),
+            Triple(Being.PLAYING, GameRef("b", "Game B"), "@mika is still in another game. You wait for them."), Triple(Being.PLAYING, GameRef("a", "Game A"), "You play in @mika's game."))) {
+            host.started = null; made.came.clear(); mika(being, game); made.change { it.copy(invites = listOf(Invite("mika", GameRef("a", "Game A"), clock)), going = emptySet()) }
+            f.person("mika"); val row = sheets.top!!.rows.first { it.id == "come" }
+            assertEquals(says, row.text); assertTrue(row.enabled); assertFalse("no inviting back in its place", has("invite:mika"))
+            pick("come"); assertEquals(listOf("mika"), made.came); assertEquals("a", host.started)
+        }
+        host.started = null; made.change { it.copy(invites = listOf(Invite("mika", GameRef("a", "Game A"), clock)), going = emptySet()) }
+        f.person("mika"); pick("notnow"); assertNull(net.state.value.inviteOf("mika")); assertNull(host.started)
+    }
+
+    /** A running game would close for it: that is asked first, with Stay here selected. */
+    @Test fun aYesNeverClosesAGameUnasked() {
+        made.change { it.copy(takes = true) }; host.running = GameRef("z", "Zebra")
+        f.person("mika"); pick("come")
+        assertEquals("Join @mika?", sheets.top!!.title); assertTrue(sheets.top!!.text.startsWith("Zebra will close")); assertEquals(0, sheets.state.value.last().focus)
+        assertEquals(emptyList<String>(), made.came)
+        pick("join"); assertEquals(listOf("mika"), made.came); assertEquals("a", host.started)
+    }
+
+    /** A network from before that can only let somebody into a game that runs. */
+    @Test fun withAnOldNetworkAnInviteWaitsForTheGame() {
+        f.person("mika"); assertTrue(sheets.top!!.rows.first { it.id == "come" }.enabled); pick("come")
+        assertEquals("asked the old way", emptyList<String>(), made.came); assertEquals(listOf("Nobody is really there."), said)
+        mika(Being.ONLINE); f.person("mika"); assertFalse(sheets.top!!.rows.first { it.id == "come" }.enabled); assertTrue(has("notnow"))
+    }
+
+    @Test fun anInviteCanBeTakenBack() {
+        made.change { it.copy(takes = true, invited = setOf("rook")) }
+        f.person("rook"); assertFalse(has("invite:rook")); pick("back:rook")
+        assertFalse("rook" in net.state.value.invited); assertEquals("Your invite to @rook is taken back.", said.last())
+        made.change { it.copy(coming = listOf(Invite("juno", GameRef("a", "Game A"), 1))) }
+        assertEquals("On the way to Game A", f.about(net.state.value.person("juno")!!))
+    }
+
+    /** The same yes comes again with every connection. It starts the game once. */
+    @Test fun aYesStartsTheGameOnce() {
+        val y = YesOnce(); val i = Invite("mika", GameRef("a", "Game A"), 100_000)
+        assertEquals(i, y.new(listOf(i))); assertNull(y.new(listOf(i))); assertNull(y.new(emptyList())); assertNull("counted anew", y.new(listOf(i.copy(atMs = 101_400))))
+        val next = i.copy(atMs = 160_000); assertEquals("they said yes to another invite", next, y.new(listOf(next)))
+        assertEquals("one game starts, not two", "rook", y.new(listOf(Invite("rook", i.game, 200_000), Invite("zed", i.game, 200_000)))!!.from); assertNull(y.new(listOf(Invite("zed", i.game, 200_000))))
+    }
+
+    /** Without an invite: the plain way into a friend's game. */
+    private fun uninvited() = made.change { it.copy(invites = emptyList()) }
 
     @Test fun joiningAlwaysAsksAndADoublePressStays() {
-        f.person("mika")
+        uninvited(); f.person("mika")
         assertEquals("@mika", sheets.top!!.title)
         sheets.press(a)                                 // the second half of a double press
         assertEquals("too early", "@mika", sheets.top!!.title)
@@ -256,7 +318,7 @@ class SocialTest {
     }
 
     @Test fun theJoinQuestionNamesTheGameThatCloses() {
-        host.running = GameRef("z", "Zebra"); f.person("mika"); pick("join")
+        uninvited(); host.running = GameRef("z", "Zebra"); f.person("mika"); pick("join")
         assertTrue(sheets.top!!.text.startsWith("Zebra will close"))
     }
 
@@ -270,7 +332,8 @@ class SocialTest {
 
     @Test fun whoIsNotTheNewestUpdatesFirst() {
         host.late = Behind("a", "Game A")
-        f.person("mika")
+        f.person("mika"); assertFalse(sheets.top!!.rows.first { it.id == "come" }.enabled); assertTrue("no is always possible", sheets.top!!.rows.first { it.id == "notnow" }.enabled); assertTrue(has("update"))
+        sheets.closeAll(); uninvited(); f.person("mika")
         fun row(id: String) = sheets.top!!.rows.first { it.id == id }
         assertFalse(row("join").enabled); assertEquals("Update Game A first.", row("join").text)
         pick("update"); assertEquals("a", host.updated!!.game)

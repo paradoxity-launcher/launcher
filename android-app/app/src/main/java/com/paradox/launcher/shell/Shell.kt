@@ -275,13 +275,15 @@ class Shell(private val vm: ParadoxViewModel, app: Application, private val pref
     /** The launcher's page about people. [about]: the player themselves is in front, not their friends. */
     fun people(about: Boolean = false) = places.go(PeoplePage(ours, folk, { me }, { youNumbers(known, row) }, about) { youRows(known, row, people.hides, { worn(it.id, it.wears).skin.word.many }, you) })
 
-    /** An invite is on the screen: its button opens Friends, whatever is open. */
+    /** An invite is on the screen: its button opens the question, whatever is open. */
     var asked = false
 
-    /** Somebody wants to know who invites them. That says no yes to anybody. */
+    /** Somebody wants to answer an invite, or to see who wrote. That says no yes to anybody. */
     fun friends() {
+        val i = people.hails.showing.value?.invite
         people.hails.done()
         feel.ok()
+        if (i != null && people.multiplayer.knows(i.from)) return people.multiplayer.person(i.from)
         when (val page = places.top) { is PeoplePage -> page.friends(); is TogetherPage -> page.friends(); else -> people() }
     }
 

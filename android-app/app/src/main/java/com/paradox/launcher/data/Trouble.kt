@@ -3,6 +3,7 @@
 package com.paradox.launcher.data
 
 import android.util.Log
+import com.paradox.launcher.debug.Exact
 import java.io.EOFException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -25,7 +26,17 @@ object Trouble {
 
     fun why(e: Throwable?): String {
         if (e != null) runCatching { Log.w("Paradox", "told the player: ${plain(e)}", e) }
-        return plain(e)
+        return plain(e) + exact(e)
+    }
+
+    /** What exactly, in brackets behind it, so that a photo of the message is enough for whoever helps. No addresses, no folders. */
+    internal fun exact(e: Throwable?): String {
+        val all = generateSequence(e) { it.cause.takeIf { c -> c !== it } }.take(6).toList()
+        val said = all.mapNotNull { it.message }
+        if (all.isEmpty() || said.any { isSentence(it) && it in plain(e) } || said.any { "Not enough space" in it }) return ""
+        val code = said.firstNotNullOfOrNull { CODED.find(it)?.value } ?: all.last().javaClass.simpleName.ifEmpty { "unknown" }
+        val more = if (plain(e) == UNKNOWN) said.lastOrNull()?.let { ": " + Exact.clean(it).take(90) }.orEmpty() else ""
+        return " ($code$more)"
     }
 
     internal fun plain(e: Throwable?): String {
@@ -46,6 +57,7 @@ object Trouble {
         }
     }
 
+    private val CODED = Regex("""(?:HTTP|answered) \d{3}|\bE[A-Z]{3,}\b""")
     private val NEEDS = Regex("needs [0-9.,]+ [A-Z]?B, [0-9.,]+ [A-Z]?B free")
     private val CODE = Regex("""[/\\<>{}=]|\bjava\b|Exception|\bnull\b|0x|errno""")
     private fun isSentence(m: String) = m.length in 8..160 && m[0].let { it.isUpperCase() || it.isDigit() } && m.endsWith('.') && !CODE.containsMatchIn(m)

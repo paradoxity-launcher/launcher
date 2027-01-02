@@ -45,8 +45,7 @@ data class LaunchConfig(
     val confirmRight: Boolean = false,
     /** How many can play on this device, each with a controller (port.json `multiplayer`). */
     val localPlayers: Int = 1,
-    /** The pack's pad pictures: an extracted sprite sheet and its `touch_skin` map (JSON). */
-    val touchSkinPath: String = "",
+    /** The map of the pack's pad pictures, port.json `touch_skin` (JSON). The sheet itself is read out of the pack. */
     val touchSkin: String = "",
     /** The game's disc data pack (`<pack>.data.paradox`), mounted below every mod. */
     val dataPack: String = "",
@@ -122,7 +121,6 @@ data class LaunchConfig(
         put("layout_auto", layoutAuto)
         put("confirm_right", confirmRight)
         put("local_players", localPlayers)
-        put("touch_skin_path", touchSkinPath)
         put("data_pack", dataPack)
         put("data_pack_root", dataPackRoot)
         put("touch_skin", touchSkin)
@@ -220,7 +218,6 @@ data class LaunchConfig(
                     layoutAuto = o.optBoolean("layout_auto", false),
                     confirmRight = o.optBoolean("confirm_right", false),
                     localPlayers = o.optInt("local_players", 1),
-                    touchSkinPath = o.optString("touch_skin_path", ""),
                     touchSkin = o.optString("touch_skin", ""),
                     dataPack = o.optString("data_pack", ""),
                     dataPackRoot = o.optString("data_pack_root", ""),

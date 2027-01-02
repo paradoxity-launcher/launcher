@@ -50,7 +50,7 @@ class TestNetwork(games: List<GameRef>, private val now: () -> Long) : NetworkSe
     }
     override suspend fun decline(name: String): String { gone(name); return "Declined. @$name is not told." }
     override suspend fun invite(name: String, game: GameRef): String { _state.update { it.copy(invited = it.invited + name) }; return "@$name got your invite to ${game.title}." }
-    override suspend fun notNow(name: String): String { _state.update { s -> s.copy(invites = s.invites.filterNot { it.from == name }) }; return "" }
+    override suspend fun notNow(name: String): String { _state.update { s -> s.copy(invites = s.invites.filterNot { it.from == name }, going = s.going - name) }; return "" }
     override suspend fun message(name: String, what: ReadyMessage) = "Sent to @$name: ${what.text}"
     override suspend fun report(name: String, why: ReportReason): String { gone(name); return "Reported and blocked." }
     override suspend fun block(name: String): String { gone(name); return "@$name can't reach you any more." }
@@ -58,4 +58,9 @@ class TestNetwork(games: List<GameRef>, private val now: () -> Long) : NetworkSe
     override suspend fun unblock(name: String): String { _state.update { it.copy(blocked = it.blocked - name) }; return "@$name is no longer blocked." }
     override suspend fun forget() = true
     override suspend fun join(name: String): String? = "Nobody is really there."
+    /** Yes was said to them. */
+    val came = mutableListOf<String>()
+    override suspend fun come(name: String): String? { came += name; _state.update { s -> s.copy(invites = s.invites.filterNot { it.from == name }, going = s.going + name) }; return null }
+    override suspend fun takeBack(name: String): String { _state.update { it.copy(invited = it.invited - name, coming = it.coming.filterNot { c -> c.from == name }) }; return "Your invite to @$name is taken back." }
+    fun change(to: (Social) -> Social) = _state.update(to)
 }

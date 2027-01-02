@@ -423,6 +423,9 @@ pub struct CatalogEntry {
     /// What its player brings from a PC (`requires_copy.title`): launchers say so before the download.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub copy: String,
+    /// Earlier versions of that copy which a launcher renews by itself, and what it loads from the makers for that (`requires_copy.follows`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub copy_from: BTreeMap<String, u64>,
     /// The game's own colour (`touch_accent`, `#RRGGBB`): its page has light in it while the launcher has no picture.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub colour: String,
@@ -869,6 +872,7 @@ fn publish(
         disc: meta.requires_disc.as_ref().and_then(|d| d["id"].as_str()).unwrap_or_default().to_string(),
         colour: meta.touch_accent.as_ref().and_then(|c| c.as_str()).filter(|c| is_colour(c)).unwrap_or_default().to_string(),
         copy: meta.requires_copy.as_ref().and_then(|c| c["title"].as_str()).unwrap_or_default().to_string(),
+        copy_from: meta.requires_copy.as_ref().and_then(|c| serde_json::from_value(c["follows"].clone()).ok()).unwrap_or_default(),
         updates_from: placed.updates_from,
         // Links belong to the game, not the build: a new build keeps them.
         links: previous.as_ref().map(|p| p.links.clone()).unwrap_or_default(),
@@ -1886,7 +1890,7 @@ mod tests {
         fs::create_dir_all(dir.join("data")).unwrap();
         fs::write(
             dir.join("port.json"),
-            format!(r#"{{"id":"demo_game","title":"Demo","version":"{version}","entry_lib":"lib/arm64-v8a/libgame.so","requires_disc":{{"id":"RDEMO1"}},"requires_copy":{{"title":"Demo 1 for PC"}}}}"#),
+            format!(r#"{{"id":"demo_game","title":"Demo","version":"{version}","entry_lib":"lib/arm64-v8a/libgame.so","requires_disc":{{"id":"RDEMO1"}},"requires_copy":{{"title":"Demo 1 for PC","follows":{{"Demo 0":77}}}}}}"#),
         )
         .unwrap();
         for i in 0..6u64 {
@@ -1948,6 +1952,7 @@ mod tests {
         set_soon(&site, &key, "other", None, "", "").unwrap();
         let e = serde_json::to_value(&cat).unwrap()["games"][0].clone();
         assert_eq!((e["disc"].as_str(), e["copy"].as_str()), (Some("RDEMO1"), Some("Demo 1 for PC")));
+        assert_eq!(e["copy_from"], serde_json::json!({ "Demo 0": 77 }));
 
         // Fresh download.
         let player = w.join("player.paradox");

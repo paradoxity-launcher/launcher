@@ -4,10 +4,13 @@ package com.paradox.launcher
 
 import android.app.ActivityManager
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Environment
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
@@ -17,9 +20,14 @@ import com.paradox.launcher.account.ParadoxId
 import com.paradox.launcher.account.PlayerProfile
 import com.paradox.launcher.audio.Sfx
 import com.paradox.launcher.audio.UiSounds
+import com.paradox.launcher.bring.Arrivals
 import com.paradox.launcher.bring.BringDesk
 import com.paradox.launcher.bring.BringWork
 import com.paradox.launcher.bring.Bringer
+import com.paradox.launcher.bring.Elsewhere
+import com.paradox.launcher.bring.FileList
+import com.paradox.launcher.bring.Lack
+import com.paradox.launcher.bring.MakersFiles
 import com.paradox.launcher.bring.Source
 import com.paradox.launcher.credits.Credit
 import com.paradox.launcher.credits.CreditList
@@ -28,6 +36,8 @@ import com.paradox.launcher.data.ProfileStore
 import com.paradox.launcher.data.StoredGame
 import com.paradox.launcher.data.Trouble
 import com.paradox.launcher.debug.DebugLog
+import com.paradox.launcher.debug.Exact
+import com.paradox.launcher.driver.BootCrash
 import com.paradox.launcher.driver.Chip
 import com.paradox.launcher.driver.DriverCatalog
 import com.paradox.launcher.driver.DriverFinder
@@ -36,6 +46,7 @@ import com.paradox.launcher.driver.DriverRefused
 import com.paradox.launcher.driver.DriverTrial
 import com.paradox.launcher.gpack.DataPins
 import com.paradox.launcher.gpack.GpackReader
+import com.paradox.launcher.gpack.WholeFiles
 import com.paradox.launcher.gpack.ModHome
 import com.paradox.launcher.hardware.DeviceProfile
 import com.paradox.launcher.hardware.DeviceProfiles
@@ -60,6 +71,7 @@ import com.paradox.launcher.library.QuietFolders
 import com.paradox.launcher.library.Unpacked
 import com.paradox.launcher.library.moreSheet
 import com.paradox.launcher.media.ArtBitmapCache
+import com.paradox.launcher.model.Broken
 import com.paradox.launcher.model.ButtonGlyphStyle
 import com.paradox.launcher.model.ConfirmButton
 import com.paradox.launcher.model.CreditsSource
@@ -77,6 +89,7 @@ import com.paradox.launcher.model.PowerProfile
 import com.paradox.launcher.model.ProfileKeys
 import com.paradox.launcher.model.UiMotion
 import com.paradox.launcher.model.formatByteSize
+import com.paradox.launcher.play.EarlyEnd
 import com.paradox.launcher.play.Expect
 import com.paradox.launcher.play.Fits
 import com.paradox.launcher.play.PlayEvent
@@ -84,6 +97,7 @@ import com.paradox.launcher.play.PlaySession
 import com.paradox.launcher.play.PlayStore
 import com.paradox.launcher.play.with
 import com.paradox.launcher.runner.NativePortBridge
+import com.paradox.launcher.runner.StartProblem
 import com.paradox.launcher.saves.CloudMark
 import com.paradox.launcher.saves.CloudState
 import com.paradox.launcher.saves.CloudWords
@@ -130,6 +144,7 @@ import com.paradox.launcher.update.SaveInfo
 import com.paradox.launcher.update.UpdateCancelled
 import com.paradox.launcher.update.UpdateNews
 import com.paradox.launcher.update.UpdatePhase
+import com.paradox.launcher.update.UpdateResult
 import com.paradox.launcher.update.UpdateProgress
 import com.paradox.launcher.update.UpdatesState
 import java.io.File
@@ -146,15 +161,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** A game's data pack being built from a disc image on this device. */
-data class DiscBuild(val gameId: String, val image: String, val done: Long = 0L, val total: Long = 0L, val again: Boolean = false, val copy: Boolean = false) {
+data class DiscBuild(val gameId: String, val image: String, val done: Long = 0L, val total: Long = 0L, val again: Boolean = false, val copy: Boolean = false,
+    /** Something from the makers of the game joins the player's copy. */ val adding: Boolean = false) {
     /** What is being done, in the player's words. */
-    val what: String get() = if (again) "Making it smaller" else if (copy) "Checking your copy" else "Reading your disc"
+    val what: String get() = if (again) "Making it smaller" else if (adding) "Adding what is new" else if (copy) "Checking your copy" else "Reading your disc"
     val fraction: Float get() = if (total > 0) (done.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
 }
 
@@ -217,6 +234,8 @@ data class ParadoxUiState(
     val discBuild: DiscBuild? = null,
     /** Why the copy of a game that lies in the folder doesn't fit, by the game's id. */
     val copyTroubles: Map<String, String> = emptyMap(),
+    /** Games whose new parts couldn't be loaded from their makers yet, and why. */
+    val copyWaits: Map<String, String> = emptyMap(),
     /** Per game: what its saves look like and where they are backed up (filled on demand). */
     val saveInfo: Map<String, SaveInfo> = emptyMap(),
     /** How it stands with the saves of each game, here and in the cloud. */
@@ -256,8 +275,18 @@ sealed interface LauncherEvent {
     data object AllowInstalls : LauncherEvent
 }
 
+/** A game that was gone longer ago than this, in milliseconds: the player is long doing something else. */
+private const val JUST_NOW = 10 * 60_000L
+
+/** Builds for ourselves also start with disc data that another device made. */
+private val ANY_DATA = BuildConfig.DEBUG || BuildConfig.OWN
+
 /** Free room before a game is asked for its look: for its program, unpacked, and the look. */
 private const val LOOK_ROOM = 64L shl 20
+
+/** As little as a picture or two: what a copy lacks may load over any network. More than that is for the same networks as updates. */
+private const val PIECES_ANYWHERE = 4L shl 20
+private const val PIECES_AGAIN = 600_000L
 
 class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -392,6 +421,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             // A choice whose driver is gone counts as the phone's own, and says so in the settings.
             backToSystemDriver { id -> id != "global" && drivers.none { it.id == id } }
             restoreCachedCatalog()
+            completeCopies(games)
             skinQueue.look(games)
             updateQuietly()
             lookForNews()
@@ -424,10 +454,11 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
 
     /** One after the other: a download that is done, a new look and a file somebody copied may all ask for it at once. */
     private fun scan(settings: LauncherSettings): List<GameEntry> = synchronized(scanning) {
-        GpackReader.artCacheDir = File(getApplication<Application>().cacheDir, "pack_art")
+        GpackReader.artDir = File(pictures, "pack_art")
         val files = packFiles(settings)
         folders.reads(files)
-        val found = GpackReader.read(files)
+        val found = GpackReader.read(files) { refusalOf(it.path).isNotEmpty() || wholeFiles.damaged(it.path) }
+        if (storageGranted()) GpackReader.tidyArt(found)
         quietFolders.save()
         StartClock.note("files found")
         var scanned = found.map { it.copy(refusal = refusalOf(it.archivePath)) }
@@ -443,6 +474,9 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         scanned = scanned.map { it.copy(looks = listOfNotNull(worn[it.id])) }
         if (storageGranted()) dataPins.adoptExisting(scanned.mapNotNull { g -> g.dataPackPath?.takeIf { g.requiresCopy.isBlank() }?.let { g.id to it } })
         scanned = scanned.map { g -> g.dataPackPath?.takeIf { g.requiresCopy.isNotBlank() }?.let { g.copy(copyUnsure = !dataPins.fits(g.id, it, g.copyList)) } ?: g }
+            // The game would be refused at its start, so its page says it before anybody presses Play.
+            .map { g -> g.dataPackPath?.takeIf { g.requiresDisc.isNotBlank() && !ANY_DATA }?.let { g.copy(discUnsure = !dataPins.fits(g.id, it)) } ?: g }
+            .map { g -> if (wholeFiles.damaged(g.archivePath)) g.copy(broken = Broken.GAME, refusal = WholeFiles.REFUSAL) else if (wholeFiles.damaged(g.ownData)) g.copy(broken = Broken.DATA) else g }
         scanned.map { mergeStored(it, settings.globalProfile) }
     }
 
@@ -451,8 +485,13 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     /** A game that is put into the folder while the launcher is open shows up by itself. Not while a game runs: then nobody looks at the launcher. */
     private fun watchFolders(on: Boolean) {
         watching?.cancel()
+        fileList.watch(on)
         if (on) watching = viewModelScope.launch(Dispatchers.IO) {
             initJob?.join()
+            launch { lookElsewhere() }
+            launch { walkElsewhere() }
+            // Without internet the last time, or not for free: another look now and then.
+            launch { while (true) { delay(PIECES_AGAIN); _uiState.value.allGames.let { renewCopies(it); completeCopies(it) } } }
             while (true) {
                 folders.news()
                 val st = _uiState.value
@@ -485,8 +524,22 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     private val skinQueue by lazy {
         SkinQueue(viewModelScope, madeLooks, File(getApplication<Application>().noBackupFilesDir, "skin_work"),
             data = { dataPins.rootOf(it.id) }, make = { g, into -> skinMaker.make(g, dataPins.rootOf(g.id), into) }, end = skinMaker::end,
-            able = { it.refusal.isBlank() && !it.needsDisc && !it.needsCopy && !runnerAlive() && freeRoom() > LOOK_ROOM && notGenuine(it) == null }, done = ::rescanQuietly)
+            able = { !piecesCome(it) && it.refusal.isBlank() && !it.needsDisc && !it.needsCopy && !runnerAlive() && freeRoom() > LOOK_ROOM && notGenuine(it) == null }, done = ::rescanQuietly, plain = ::staysPlain)
     }
+
+    /** Nobody should wait for a look that never comes: once for each copy the player hears what would bring it. The game plays all the same. */
+    private fun staysPlain(game: GameEntry, copy: String) {
+        val told = "plain:${game.id}"
+        // One from an earlier version, or from the app itself, dresses the page as well.
+        if ((madeLooks.worn(game.id, game.build) ?: appLooks.of(game.id, game.group)) != null || prefs.getString(told, null) == copy) return
+        viewModelScope.launch {
+            _uiState.first { it.statusBanner == null }
+            untilFree()
+            prefs.edit().putString(told, copy).apply()
+            showBanner("${game.title} plays, but the pictures for its page can't be read from your file. " + if (game.requiresCopy.isNotBlank()) "A new one from Paradox Packer has them." else "Adding your disc again may help.")
+        }
+    }
+
     private val lookFiles by lazy {
         LookFiles(skins) { pack, into -> if (AppLooks.isHere(pack)) appLooks.copy(pack, into) else NativePortBridge.packLook(pack, into) }
     }
@@ -507,6 +560,24 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             NativePortBridge.packCredits(from.pack, if (from.data) dataPins.rootOf(game).orEmpty() else "", into)
         }
     }
+
+    private val wholeFiles by lazy { WholeFiles(File(getApplication<Application>().noBackupFilesDir, "damaged.txt")) { f, told -> NativePortBridge.packWhole(f.path, told) } }
+    private var readingJob: Job? = null
+
+    /**
+     * [game] didn't get to its first picture. Is everything in its files as it was packed? Seconds for a big one, once for each, and it stops
+     * as soon as a game starts. What is damaged is asked for again, on the game's page and in the window about the start that failed.
+     */
+    private fun readFiles(game: GameEntry) {
+        if (readingJob?.isActive == true) return
+        readingJob = viewModelScope.launch(Dispatchers.IO) {
+            if (!wholeFiles.look(filesOf(game)) { isActive && !runnerAlive() }) return@launch
+            applyScan(scan(settings()))
+            if (sheets.top == null) showBanner("A file of ${game.title} is damaged.")
+        }
+    }
+
+    private fun filesOf(g: GameEntry) = listOfNotNull(g.archivePath, g.dataPackPath).map(::File)
 
     /** Answers of [refusalOf] by path, size and time, so a rescan does not check every pack again. */
     private val refusals = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -535,14 +606,13 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     private fun notGenuine(game: GameEntry): String? {
         val why = game.archivePath?.let(NativePortBridge::packRefusal).orEmpty()
         if (why.isNotEmpty()) {
-            val again = _uiState.value.updates.catalog?.entries.orEmpty().any { it.id == game.id }
-            return "Not started: $why." + if (again) " Update it to get the original." else ""
+            val again = _uiState.value.updates.forGame(game.id)
+            return "Not started: $why." + if (again == null) "" else if (again.part) " Its page has the original." else " Update it to get the original."
         }
-        val data = game.dataPackPath ?: return null
-        dataPins.settle(game.id, data)
-        return if (BuildConfig.DEBUG || BuildConfig.OWN || dataPins.matches(game.id, data)) null
+        val data = game.ownData ?: return null
+        return if (ANY_DATA || dataPins.fits(game.id, data)) null
         else if (game.requiresCopy.isNotBlank()) "Not started: your copy was changed after it was compared. Remove it, then add it again."
-        else "Not started: the disc data was changed after it was built. Remove it, then add your disc again."
+        else "Not started: its data isn't from this device. Add your disc image here, too."
     }
 
     private fun mergeStored(g: GameEntry, global: GameProfile): GameEntry {
@@ -608,16 +678,111 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         afterPlay()
     }
 
+    /** Everywhere on this device, also what the launcher left where it was before. */
+    /** Other folders count now. Only they are read again: nothing is searched for, and nothing moves. */
+    private fun scanAgain() {
+        viewModelScope.launch(Dispatchers.IO) { quietFolders.forget(); applyScan(scan(_uiState.value.settings)) }
+    }
+
+    /** The player searches: everything on the device counts, also what was left where it lies before. */
     fun rescanLibrary() {
+        if (!storageGranted()) { emit(LauncherEvent.GrantStorage); return }
         sounds.playConfirm()
         viewModelScope.launch(Dispatchers.IO) {
+            setProgressBanner("Looking for games")
             quietFolders.forget()
-            val games = scan(_uiState.value.settings)
-            applyScan(games)
-            val real = games.count { !it.isDemoEntry }
-            showBanner(if (real > 0) "Loaded $real games." else "No .paradox files found yet.")
+            applyScan(scan(_uiState.value.settings))
+            elsewhere.walk()
+            val look = arrivals.look(elsewhere.files(), asked = true)
+            clearProgressBanner()
+            val (sure, unsure) = look.found.partition { it.sure }
+            val taken = sure.count { bring.arrive(it) }
+            val games = _uiState.value.allGames.count { !it.remote && !it.soon && !it.isDemoEntry }
+            val no = look.refused.firstOrNull { it.what != null } ?: look.refused.firstOrNull()
+            when {
+                unsure.isNotEmpty() -> { arrivals.leave(unsure.map { it.file }); bring.ask(unsure[0]) }
+                taken > 1 -> showBanner("$taken games were added.")
+                sure.isNotEmpty() -> {}   // it said so itself, or why not
+                no?.what != null -> bring.refuse(look.refused.filter { it.what != null })
+                no != null -> showBanner("${no.file.name} in ${bring.folderOf(no.file)}: ${no.why}")
+                else -> showBanner(if (games > 0) "Nothing new. You have ${if (games == 1) "1 game" else "$games games"}." else "There are no .paradox files on this device yet.")
+            }
         }
     }
+
+    private val fileList by lazy { FileList(getApplication<Application>().contentResolver) }
+    private val elsewhere by lazy {
+        @Suppress("DEPRECATION") val own = Environment.getExternalStorageDirectory()
+        Elsewhere({ listOfNotNull(own, _uiState.value.capabilities.externalSdPath?.let(::File)) }, fileList::packs, ::gameFolders, quietFolders)
+    }
+    private val arrivals by lazy { Arrivals(File(getApplication<Application>().noBackupFilesDir, "arrivals.txt"), elsewhere::arrived, bringer::pack) }
+    private val around = FolderWatch { if (settings().takeArrivals && storageGranted()) elsewhere.files() else emptyList() }
+    private fun gameFolders() = settings().let { s -> (s.contentPaths + s.extraContentPaths).map(::File) }
+
+    /** What lies somewhere else on this device comes in by itself. */
+    private suspend fun lookElsewhere() {
+        while (true) {
+            around.news()
+            val files = elsewhere.files()
+            around.reads(files)
+            if (!settings().takeArrivals || !storageGranted()) continue
+            while (_uiState.value.run { discBuild != null || updates.running != null } || runnerAlive()) delay(FolderWatch.SETTLED)
+            arrivals.here(ownPacks(_uiState.value.allGames))
+            val look = arrivals.look(files)
+            for (f in look.found) {
+                // A question waits until the player has time for it, and comes once.
+                if (!f.sure) untilFree()
+                if (!f.sure || !bring.arrive(f)) arrivals.leave(listOf(f.file))
+                if (!f.sure) bring.ask(f)
+            }
+            // What would have come in, but can't: the player hears why, once. A file somebody still writes has no signature yet.
+            val (fresh, no) = look.refused.filter { it.tell }.partition { it.fresh(System.currentTimeMillis()) }
+            if (fresh.isNotEmpty()) viewModelScope.launch { delay(Arrivals.QUIET); around.again() }
+            if (no.isNotEmpty()) {
+                untilFree()
+                arrivals.leave(no.map { it.file })
+                no.filter { it.file.isFile }.ifEmpty { null }?.let { if (!getsOriginal(it)) bring.refuse(it) }
+            }
+        }
+    }
+
+    /**
+     * One complete game that nobody signed: it can't be started, but the game in it is all that the original needs. So that one loads and uses
+     * it, as small updates do by themselves. True: it is on its way.
+     */
+    private fun getsOriginal(no: List<Arrivals.Refused>): Boolean {
+        val one = no.singleOrNull() ?: return false
+        val game = one.what?.entry?.takeIf { it.whole } ?: return false
+        val st = _uiState.value
+        val offer = st.updates.forGame(game.id)?.takeIf { it.installed == null && it.entry.asks && it.downloadBytes <= AutoUpdate.MOST } ?: return false
+        if ("signed" !in one.why || !st.settings.autoUpdateGames || !freeNetwork() || st.updates.running != null || st.discBuild != null) return false
+        showBanner("${game.title} is on its way. It uses the game in ${one.file.name}.")
+        startUpdate(offer.entry.id, one.file)
+        return true
+    }
+
+    /** Until the player looks at the home screen and nothing is open over it. */
+    private suspend fun untilFree() { while (layers.any || !shell.atHome || shell.start != null) delay(FolderWatch.SETTLED) }
+
+    /** Every folder of the device, once the player has settled in: slowly, and not again for ten minutes. */
+    private suspend fun walkElsewhere() {
+        while (true) {
+            delay(8_000)
+            val since = SystemClock.elapsedRealtime() - walkedAt
+            if (walkedAt != 0L && since < 600_000) delay(600_000 - since)
+            if (settings().takeArrivals && storageGranted()) {
+                val (thread, before) = Process.myTid().let { it to Process.getThreadPriority(it) }
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                try { elsewhere.walk(); quietFolders.save() } finally { Process.setThreadPriority(thread, before) }
+            }
+            walkedAt = SystemClock.elapsedRealtime()
+        }
+    }
+    @Volatile private var walkedAt = 0L
+
+    private fun ownPacks(games: List<GameEntry>) = games.filter { !it.remote }.flatMap { listOfNotNull(it.archivePath, it.dataPackPath) }.map(::File).filter { it.isFile }
+
+    fun setTakeArrivals(on: Boolean) { updateSettings(settings().copy(takeArrivals = on)); around.again() }
 
     // ---- Game hub ----------------------------------------------------------------------------
 
@@ -954,6 +1119,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             showBanner("This file holds only the game's data, so it can't be started.")
             return
         }
+        _uiState.value.discBuild?.takeIf { it.gameId == game.id }?.let { sounds.play(Sfx.NO); showBanner("${it.what}. ${game.title} can be played in a moment."); return }
         if (game.needsCopy && game.refusal.isBlank()) { addDisc(game); return }
         startProblem(game)?.let { sounds.play(Sfx.NO); showBanner(it); return }
         if (game.needsDisc) { addDisc(game); return }
@@ -1072,30 +1238,90 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     /** The last start ended before its first picture: go back to what worked, say so, and offer the next try. */
     private fun crashGuard() {
         val end = driverManager.consumeBootCrash() ?: return
+        if (end.report) sendDebugReport()
         val game = _uiState.value.allGames.firstOrNull { it.id == end.game } ?: return
+        if (end.seen) { if (!end.told && !end.order) goneWhilePlaying(game, end); return }
         val good = game.play.good?.over(_uiState.value.settings.globalProfile)
         val now = tunedOf(game)
         val mods = game.activeMods.size
+        // Said on the game's own page, and then left in order. When the process died with that page, nobody could read it.
+        val start = end.words.takeIf { it.isNotBlank() }?.let(StartProblem::of)
+        val ended = if (end.order) EarlyEnd(EarlyEnd.Kind.ITSELF) else DebugLog.gameEnd(getApplication(), end.at)
+        val told = end.told && (end.order || ended.kind != EarlyEnd.Kind.CRASH)
+        val how = if (start?.memory == true) EarlyEnd(EarlyEnd.Kind.MEMORY) else if (told) EarlyEnd(EarlyEnd.Kind.UNKNOWN) else ended
+        val they = how.kind == EarlyEnd.Kind.PLAYER   // closed by the player: only what it may have hung on goes back
+        val exact = exactly(game, end)   // with what it ran with, before anything goes back
+        if (!they && !(how.kind == EarlyEnd.Kind.MEMORY && how.sure)) readFiles(game)
+        val less = usesLess(game, how)
+        val said = if (start != null && end.words.startsWith("Not started:") && start.memory.not()) start.text else how.text(game.needsMemoryGb, _uiState.value.capabilities.totalRamGb, less = less)
         val why = when {
-            mods > 0 -> "It closed before its first picture, with ${if (mods == 1) "a mod" else "$mods mods"} on."
+            mods > 0 && !they -> "$said ${if (mods == 1) "A mod was on." else "$mods mods were on."}"
             good != null && !sameTuning(good, now) -> {
                 keepTuned(game, now, good)
-                "It closed before its first picture, so its settings are back to the last ones that worked."
+                "$said Its settings are back to the last ones that worked."
             }
-            end.driver != "stock_vulkan" -> {
+            end.driver != "stock_vulkan" && how.ofTheGame && !(they && good != null) -> {
                 tune(game.id, Tune.Set(ProfileKeys.DRIVER, "stock_vulkan"))
                 "The graphics driver you chose could not start it on this phone, so it is back on the system driver."
             }
-            end.told -> return
-            else -> "It closed before its first picture."
+            told || they -> return
+            else -> said
         }
-        viewModelScope.launch(Dispatchers.Main) { sheets.open { early(game, why, mods > 0) } }
+        viewModelScope.launch(Dispatchers.Main) { sheets.open { early(game, why, mods > 0, exact) } }
     }
 
-    private fun early(game: GameEntry, why: String, plain: Boolean) = Sheet("${game.title} closed too early", why, listOf(
-        SheetRow("again", if (plain) "Play without mods" else "Play again") { _uiState.value.allGames.firstOrNull { it.id == game.id }?.let { launch(it, plain) } },
-        SheetRow("back", "Back") {}
-    ), guardMs = MultiplayerController.GUARD_MS, question = true)
+    private fun exactly(game: GameEntry, end: BootCrash): List<String> {
+        val t = launchTweaks(game)
+        val by = (tuner().activePreset(game, tunedOf(game))?.label ?: "no preset") + tunedOf(game).own.entries.joinToString("") { ", ${it.key} ${it.value}" } + (t["memory_ends"]?.let { ", less memory $it" } ?: "")
+        return Exact.of(getApplication(), game, end, by).also { prefs.edit().putString("last_end", it.joinToString(" / ")).apply() }
+    }
+
+    /** The memory ran out, and this game can do with less: it is told so from now on ([launchTweaks]). True when that still changes something. */
+    private fun usesLess(game: GameEntry, how: EarlyEnd): Boolean {
+        val before = prefs.getInt("memory_ends:${game.id}", 0)
+        if (!game.lessMemory || how.kind != EarlyEnd.Kind.MEMORY || before >= 2) return false
+        prefs.edit().putInt("memory_ends:${game.id}", before + 1).apply()
+        return true
+    }
+
+    /**
+     * Somebody played, and then the game was gone. Only what Android wrote down is said: whoever left or closed it themselves hears nothing,
+     * and neither does anybody when nobody knows (a phone that went off).
+     */
+    private fun goneWhilePlaying(game: GameEntry, end: BootCrash) {
+        val how = DebugLog.gameEnd(getApplication(), end.at, JUST_NOW)
+        if (!how.news) return
+        if (end.away && (how.kind == EarlyEnd.Kind.MEMORY || how.kind == EarlyEnd.Kind.CLOSED)) { showBanner("Android closed ${game.title} while you were in another app."); return }
+        if (!(how.kind == EarlyEnd.Kind.MEMORY && how.sure)) readFiles(game)
+        val mods = game.activeMods.size
+        val exact = exactly(game, end)
+        val less = usesLess(game, how)
+        val said = how.text(game.needsMemoryGb, _uiState.value.capabilities.totalRamGb, playing = true, less = less) + if (mods == 0) "" else if (mods == 1) " A mod was on." else " $mods mods were on."
+        viewModelScope.launch(Dispatchers.Main) { sheets.open { early(game, said, mods > 0, exact, playing = true) } }
+    }
+
+    /** While it is open, its files are read ([readFiles]). When one is damaged, that is the reason, and the first button helps with it. */
+    private fun early(game: GameEntry, why: String, plain: Boolean, exact: List<String>, playing: Boolean = false): Sheet {
+        val now = _uiState.value.allGames.firstOrNull { it.id == game.id } ?: game
+        val (said, first) = when {
+            now.broken == Broken.GAME -> "A part of its file is damaged. Your saves stay." to
+                _uiState.value.updates.forGame(now.id)?.let { SheetRow("again", if (it.part) "Get the original" else "Get it again",
+                    formatByteSize(it.downloadBytes) + if (it.part) ". It uses the game in this file." else "") { startUpdate(now.id) } }
+            now.broken == Broken.DATA && now.needsCopy -> "A part of your own file is damaged. Copy it onto this device again. Your saves stay." to
+                SheetRow("again", "Choose the file") { emit(LauncherEvent.PickDisc(now.id)) }
+            now.broken == Broken.DATA -> "A part of its data is damaged. It is made from your disc image once more. Your saves stay." to SheetRow("again", "Add disc") { addDisc(now) }
+            else -> why to SheetRow("again", if (plain) "Play without mods" else "Play again") { launch(now, plain) }
+        }
+        return Sheet("${game.title} closed ${if (playing) "by itself" else "too early"}", said, listOfNotNull(
+            first,
+            SheetRow("report", "Report the problem", "Puts what happened into one file you can share.") { sendDebugReport() },
+            SheetRow("copy", "Copy the details", "For whoever helps you.", stays = true) {
+                getApplication<Application>().getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Paradox", exact.joinToString("\n")))
+                showBanner("Copied")
+            },
+            SheetRow("back", "Back") {}
+        ), guardMs = MultiplayerController.GUARD_MS, question = true, exact = exact)
+    }
 
     /** The name of a launcher preset changes nothing by itself. */
     private fun sameTuning(a: Tuned, b: Tuned) = a.profile == b.profile && a.preset == b.preset
@@ -1364,7 +1590,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             } else st.copy(settings = newSettings)
         }
         if (old.deviceClass != newSettings.deviceClass) configureArt(_uiState.value.tier)
-        if (old.showDemoEntries != newSettings.showDemoEntries || old.extraContentPaths != newSettings.extraContentPaths) rescanLibrary()
+        if (old.showDemoEntries != newSettings.showDemoEntries || old.extraContentPaths != newSettings.extraContentPaths) scanAgain()
     }
 
     fun toggleFavorite(gameId: String) {
@@ -1526,9 +1752,14 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
 
     /** New library contents; the update list follows (an installed game may now be current). */
     private fun applyScan(games: List<GameEntry>) {
+        val before = _uiState.value.allGames.filter { !it.remote }.map { Triple(it.id, it.needsDisc, it.needsCopy) }
         _uiState.update { st -> withLibrary(st, games, st.updates.catalog) }
         bring.arrived(games)
+        arrivals.here(ownPacks(games))
+        // Somebody's copy may have waited in Download for the game that is here now.
+        if (games.filter { !it.remote }.map { Triple(it.id, it.needsDisc, it.needsCopy) } != before) around.again()
         checkCopies(games)
+        completeCopies(games)
         skinQueue.look(games)
         updateQuietly()   // somebody may just have added an older version
     }
@@ -1554,7 +1785,20 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    private val feedArtDir: File get() = File(getApplication<Application>().cacheDir, "feed-art")
+    /**
+     * Where the pictures lie that the launcher remembers by their place. Not in the cache: Android empties that when the storage is nearly
+     * full, also while the launcher is open.
+     */
+    private val pictures: File by lazy {
+        val app = getApplication<Application>()
+        // They were in the cache until 0.3.2.
+        for (name in listOf("pack_art", "feed-art")) File(app.cacheDir, name).let { old ->
+            if (old.isDirectory && !old.renameTo(File(app.noBackupFilesDir, name))) old.deleteRecursively()
+        }
+        app.noBackupFilesDir
+    }
+
+    private val feedArtDir: File get() = File(pictures, "feed-art")
 
     private fun cachedArt(ref: ArtRef): String? =
         File(feedArtDir, "${ref.sha256.take(32)}.${ref.ext}").takeIf { it.isFile && it.length() == ref.size }?.absolutePath
@@ -1621,13 +1865,17 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
 
     internal val bringWork = object : BringWork {
         override val games get() = _uiState.value.allGames
-        override fun offered(disc: String) = _uiState.value.updates.available.firstOrNull { it.entry.disc == disc && disc.isNotEmpty() && it.installed == null }?.entry?.let { BringWork.Offered(it.id, it.title, it.size) }
-        override fun offeredGame(id: String) = _uiState.value.updates.available.firstOrNull { it.entry.id == id && it.installed == null }?.entry?.let { BringWork.Offered(it.id, it.title, it.size) }
-        override fun get(id: String) = startUpdate(id)
-        override suspend fun fit(game: GameEntry, file: File) = takeCopy(game, file)
+        override fun offered(disc: String) = _uiState.value.updates.available.firstOrNull { it.entry.disc == disc && disc.isNotEmpty() && it.installed == null }?.entry?.let { BringWork.Offered(it.id, it.title, it.size, it.asked) }
+        override fun offeredGame(id: String) = _uiState.value.updates.available.firstOrNull { it.entry.id == id && it.installed == null }?.entry?.let { BringWork.Offered(it.id, it.title, it.size, it.asked) }
+        override fun wholeOf(disc: String) = _uiState.value.run { updates.catalog?.entries?.firstOrNull { it.disc == disc && disc.isNotEmpty() }?.let { e -> allGames.firstOrNull { it.id == e.id && it.whole && it.sound } } }
+        override fun get(id: String, from: File?) = startUpdate(id, from)
+        override suspend fun join(game: GameEntry, whole: File) = joined(game, whole)
+        override suspend fun fit(game: GameEntry, file: File) = renewedCopy(game, file)
         override fun say(message: String) = showBanner(message)
         override fun progress(message: String?) = if (message == null) clearProgressBanner() else setProgressBanner(message)
         override fun rescan() = applyScan(scan(settings()))
+        override val folders get() = gameFolders()
+        override fun whole(file: File, told: (Float) -> Boolean) = NativePortBridge.packWhole(file.path, told)
         override fun attach(game: String, mod: ModEntry, asked: String) = attachMod(game, mod, asked)
         override suspend fun build(game: GameEntry, disc: File) = buildDataPack(game, disc)
         override val me get() = people.id
@@ -1702,15 +1950,18 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A game lies there. A new download never takes its place, also not one that an older launcher had begun as an update of it. */
+    private fun taken(file: File) = GpackReader.readQuickMeta(file) != null
+
     /** Folder for a game that is not installed yet: a ParadoxGames folder with room for it. */
-    private fun downloadTarget(id: String, size: Long): File? {
+    private fun downloadTarget(id: String, size: Long, near: File? = null): File? {
         val s = settings()
         val dirs = (s.contentPaths + s.extraContentPaths).map(::File)
-            .sortedBy { if (it.name == BuildConfig.GAMES) 0 else 1 }
+            .sortedBy { if (it == near?.parentFile) 0 else if (it.name == BuildConfig.GAMES) 1 else 2 }
         for (d in dirs) {
             if (!d.exists() && d.name == BuildConfig.GAMES) d.mkdirs()
             if (d.isDirectory && d.canWrite() && d.usableSpace > size + PackUpdater.RESERVE_BYTES) {
-                return File(d, PackUpdater.safeName(id) + ".paradox")
+                return File(d, PackUpdater.safeName(id) + ".paradox").let { if (taken(it)) Bringer.unused(it) else it }
             }
         }
         return null
@@ -1719,8 +1970,10 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Updates (or downloads) a game from the feed: only missing pieces are downloaded, the old
      * pack stays playable until the new one is complete, and the game's saves are backed up first.
+     *
+     * [from], or the installed game when [GameUpdate.part] says so, is a file with everything in it. Ours loads beside it and then takes the game out of it.
      */
-    fun startUpdate(gameId: String) {
+    fun startUpdate(gameId: String, from: File? = null) {
         val st = _uiState.value
         val offer = st.updates.forGame(gameId) ?: return
         val catalog = st.updates.catalog ?: return
@@ -1728,9 +1981,11 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             showBanner("Another download is running.")
             return
         }
-        val installedFile = offer.installed?.archivePath?.let(::File)?.takeIf { it.isFile }
+        val whole = (from ?: offer.installed?.takeIf { offer.part }?.archivePath?.let(::File))?.takeIf { it.isFile } ?: wholeOf(gameId)?.takeIf { offer.installed == null }
+        val installedFile = offer.installed?.takeIf { !offer.part }?.archivePath?.let(::File)?.takeIf { it.isFile }
         // A paused download of a new game continues where its partial file is.
-        val target = installedFile ?: updater.resumeTarget(offer.entry) ?: downloadTarget(gameId, offer.entry.size) ?: run {
+        val begun = if (installedFile == null) updater.resumeTarget(offer.entry)?.let { at -> if (taken(at)) { updater.discard(offer.entry, at); null } else at } else null
+        val target = installedFile ?: begun ?: downloadTarget(gameId, offer.entry.size, whole) ?: run {
             val why = "There is no room for it: it needs ${formatByteSize(offer.entry.size)} free."
             _uiState.update { it.copy(updates = it.updates.copy(troubles = it.updates.troubles + (gameId to why))) }
             if (gameId !in quiet) showBanner("Not updated. $why")
@@ -1739,17 +1994,33 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         updateCancel.set(false)
         _uiState.update { it.copy(updates = it.updates.copy(running = gameId, progress = UpdateProgress(UpdatePhase.PREPARING, 0, 1))) }
         viewModelScope.launch(Dispatchers.IO) {
-            if (installedFile != null) runCatching { saveVault().backup(gameId, SaveVault.REASON_PRE_UPDATE, force = true) }
+            if (offer.installed != null) runCatching { saveVault().backup(gameId, SaveVault.REASON_PRE_UPDATE, force = true) }
+            whole?.let { keepWhole(gameId, it) }
+            // Ours may be here already, from a try that ended before the game joined it.
+            val here = if (whole == null) null else packFiles(settings()).firstOrNull { f ->
+                f != whole && GpackReader.inspectArchive(f)?.let { it.id == gameId && it.build == offer.entry.build } == true && refusalOf(f.path).isEmpty() && !wholeFiles.damaged(f.path)
+            }
+            var unfit: String? = null
             val result = runCatching {
-                updater.run(
+                if (here != null) UpdateResult(here, 0, 0, 0) else updater.run(
                     catalog, offer.entry, installedFile, offer.installed?.build, target,
                     onProgress = { p -> _uiState.update { s -> s.copy(updates = s.updates.copy(progress = p)) } },
-                    cancelled = { updateCancel.get() }
+                    cancelled = { updateCancel.get() },
+                    // A new version may want more than the player's copy has. It is here before the old version goes.
+                    ready = { new -> (whole ?: offer.installed?.takeIf { it.requiresCopy.isNotBlank() }?.dataPackPath?.let(::File))?.let { theirs ->
+                        bringPieces(gameId, new, theirs, { d, t -> _uiState.update { s -> s.copy(updates = s.updates.copy(progress = UpdateProgress(UpdatePhase.DOWNLOADING, d, t))) } }) { updateCancel.get() }
+                    } }
                 )
             }
             val gone = dropped == gameId && result.isFailure
             dropped = null
-            if (gone) updater.discard(offer.entry, target)
+            if (gone) { updater.discard(offer.entry, target); keepWhole(gameId, null) }
+            if (whole != null && result.isSuccess) {
+                val new = here ?: target
+                unfit = GpackReader.inspectArchive(new)?.let { joined(it, whole) }
+                // The complete one is what they play, so nothing stays of the try.
+                if (unfit != null && offer.installed?.sound == true && here == null) new.delete()
+            }
             val games = scan(settings())
             applyScan(games)
             val canResume = result.isFailure && !gone && updater.hasResumable(offer.entry, target)
@@ -1760,7 +2031,9 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
                 ))
             }
             result.onSuccess { r ->
-                showBanner(when {
+                if (unfit != null) { if (!unfit.contains("cancelled")) bring.unfit(offer.entry.title, whole!!, unfit, offer.installed?.sound == true) else showBanner("Stopped. Nothing was changed.") }
+                else showBanner(when {
+                    whole != null -> "${offer.entry.title} is up to date. The game in your file was kept, and updates are small from now on."
                     installedFile == null -> "${offer.entry.title} is in your games."
                     gameId in quiet -> "${offer.entry.title} was updated${if (offer.entry.version.isBlank()) "" else " to ${offer.entry.version}"}."
                     else -> "${offer.entry.title} is up to date." + if (r.reused > r.downloaded) " Only ${formatByteSize(r.downloaded)} had to load." else ""
@@ -1775,6 +2048,9 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
                     showBanner(if (e is UpdateCancelled) "Download paused. It goes on where it stopped." else "Not updated. ${Trouble.why(e)}")
             }
             troubled(gameId, result.exceptionOrNull().takeIf { !gone })
+            // It would load again at every start, and fit as little.
+            if (unfit?.contains("cancelled") == false) stoppedUpdates = stoppedUpdates + AutoUpdate.mark(offer)
+            if (unfit?.contains("cancelled") == false) _uiState.update { it.copy(updates = it.updates.copy(troubles = it.updates.troubles + (gameId to "The game in your file doesn't fit this version."))) }
             updateEnded(result.exceptionOrNull() is UpdateCancelled && !gone)
         }
     }
@@ -1813,6 +2089,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     /** Add disc: finds the player's image, or asks for it, then builds the data pack. */
     fun addDisc(game: GameEntry) {
         if (_uiState.value.discBuild != null) return
+        if (game.needsCopy && game.id in _uiState.value.copyWaits) { sounds.playConfirm(); renewCopies(_uiState.value.allGames); return }
         if (game.needsCopy) { sheets.open { _uiState.value.allGames.firstOrNull { it.id == game.id }?.takeIf { it.needsCopy }?.let(::copySheet) }; return }
         if (!storageGranted()) { emit(LauncherEvent.GrantStorage); return }
         val spec = runCatching { JSONObject(game.requiresDisc) }.getOrNull() ?: return
@@ -1833,10 +2110,10 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     private fun copySheet(g: GameEntry): Sheet {
         val spec = runCatching { JSONObject(g.requiresCopy) }.getOrDefault(JSONObject())
         val page = spec.optString("page").takeIf { it.startsWith("https://") }
-        val first = _uiState.value.copyTroubles[g.id]?.let { "The last one doesn't fit. $it" } ?: "Its files aren't ours to give."
+        val first = if (g.broken == Broken.DATA) "A part of the last one is damaged, so copy it here again." else _uiState.value.copyTroubles[g.id]?.let { "The last one doesn't fit. $it" } ?: "Its files aren't ours to give."
         return Sheet("${g.title} needs your own copy", "$first Paradox Packer, a program for your PC, makes one file out of your ${g.copyName}. Bring it here.", listOfNotNull(
             SheetRow("file", "Choose the file", "${GpackReader.dataName(g.id)}.data.paradox" + spec.optLong("bytes").let { if (it > 0) ", about ${formatByteSize(it)}" else "" }) { emit(LauncherEvent.PickDisc(g.id)) },
-            SheetRow("look", "Look in my folders", "If you have copied it to the games folder yourself.") { rescanLibrary() },
+            SheetRow("look", "Search this device", "If you have copied it here already.") { rescanLibrary() },
             page?.let { SheetRow("page", "Get Paradox Packer", it.removePrefix("https://")) { openLink(it) } },
             SheetRow("back", "Not now") {}
         ))
@@ -1845,19 +2122,142 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     /** A file that lies in the games folder and nobody has compared yet: by cable, or after the game got a new version. */
     private fun checkCopies(games: List<GameEntry>) {
         if (_uiState.value.discBuild != null) return
+        // The launcher was stopped while the game was joining it, or the download only finished now.
+        if (_uiState.value.updates.running == null) games.firstOrNull { !it.whole && it.sound && !it.remote && (it.needsCopy || it.needsDisc) && wholeOf(it.id) != null }?.let { g ->
+            viewModelScope.launch(Dispatchers.IO) {
+                val whole = wholeOf(g.id) ?: return@launch
+                if (!runnerAlive()) joined(g, whole).let { why -> if (why == null) showBanner("${g.title} is ready to play.") else if (!why.contains("cancelled")) bring.unfit(g.title, whole, why, false) }
+            }
+            return
+        }
         val g = games.firstOrNull { it.copyUnsure && it.refusal.isBlank() && copySeen[it.id] != stampOf(it) } ?: return
         copySeen[g.id] = stampOf(g)
         viewModelScope.launch(Dispatchers.IO) {
             if (runnerAlive()) { copySeen.remove(g.id); return@launch }
-            takeCopy(g, File(g.dataPackPath!!))?.let { why -> if (!why.contains("cancelled")) showBanner("Your copy of ${g.title} doesn't fit: $why.") } ?: showBanner("${g.title} is ready to play.")
+            renewedCopy(g, File(g.dataPackPath!!))?.let { why -> if (!why.contains("cancelled") && g.id !in _uiState.value.copyWaits) showBanner("Your copy of ${g.title} doesn't fit: $why.") } ?: showBanner("${g.title} is ready to play.")
         }
     }
+
+    // ---- What the makers of a game offer themselves (the kit's docs/UPDATES.md) -------------------------
+
+    private val makers by lazy { MakersFiles(File(getApplication<Application>().noBackupFilesDir, "from_makers")) }
+
+    /**
+     * Loads what [theirs], the player's data or their complete game, lacks for the game in [pack]. Null: nothing can be added. Else the folder
+     * it lies in, and why some of it didn't come, when the game can do without that. What it can't do without is thrown.
+     */
+    private fun bringPieces(id: String, pack: File, theirs: File, told: (Long, Long) -> Unit = { _, _ -> }, stop: () -> Boolean = { false }): Pair<File, Exception?>? {
+        val lacks = Lack.read(NativePortBridge.copyGap(pack.path, theirs.path)) ?: return null
+        // Only the player can bring that, so all of it comes with their new copy.
+        if (lacks.none { it.at != null } || lacks.any { it.must && it.at == null }) return null
+        val failed = makers.fetch(id, lacks.filter { it.at != null }, told, stop)
+        failed.entries.firstOrNull { it.key.must }?.let { throw it.value }
+        return makers.of(id) to failed.values.firstOrNull()
+    }
+
+    /** Adds [pieces] to the player's file [data], in its place. It is what it was until the last moment. Null: done. Else why not. */
+    private fun addPieces(game: GameEntry, data: File, pieces: File): String? {
+        val pack = game.archivePath ?: return "the game itself is missing"
+        _uiState.update { it.copy(discBuild = DiscBuild(game.id, data.path, 0, data.length(), copy = true, adding = true)) }
+        val poll = watchDisc()
+        val spec = JSONObject().put("pack", pack).put("game", game.id).put("title", game.title).put("whole", true).put("brought", pieces.path)
+        val error = runCatching { NativePortBridge.nativeDiscBuild(data.path, "", spec.toString()) }.getOrElse { it.message ?: "failed" }
+        poll.cancel()
+        _uiState.update { it.copy(discBuild = null) }
+        // Either it is in there now, or it was not what it should be.
+        if (error == null || "damaged" in error) makers.drop(game.id)
+        return error
+    }
+
+    /** [takeCopy] for data that an earlier version of the game was happy with: what is new in this one is added first. */
+    private suspend fun renewedCopy(game: GameEntry, data: File): String? {
+        fun waits(why: String?) = _uiState.update { it.copy(copyWaits = if (why == null) it.copyWaits - game.id else it.copyWaits + (game.id to why)) }
+        stopPieces.set(false)
+        _uiState.update { it.copy(discBuild = DiscBuild(game.id, data.path, adding = true, copy = true)) }
+        val brought = runCatching { bringPieces(game.id, File(game.archivePath!!), data, { d, t -> _uiState.update { s -> s.copy(discBuild = s.discBuild?.copy(done = d, total = t)) } }, stopPieces::get) }
+        _uiState.update { it.copy(discBuild = null) }
+        brought.exceptionOrNull()?.let { e -> if (e is UpdateCancelled) waits("It was stopped.") else waits(Trouble.why(e)); return Trouble.why(e) }
+        waits(null)
+        val pieces = brought.getOrNull()?.first?.takeIf { !it.list().isNullOrEmpty() }
+        val added = pieces?.let { addPieces(game, data, it) }
+        if (added?.contains("cancelled") == true) return added
+        // Also when nothing could be added: it may be something the game can do without.
+        val why = takeCopy(game, data)
+        if (why != null && added != null) return added
+        // Nothing is missing, but it still has what the new version doesn't want any more.
+        if (why == null || "does not belong" !in why || pieces != null || addPieces(game, data, makers.of(game.id).apply { mkdirs() }) != null) return why
+        return takeCopy(game, data)
+    }
+    private val stopPieces = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Another try for the games whose new parts didn't come. */
+    private fun renewCopies(games: List<GameEntry>) {
+        if (_uiState.value.copyWaits.isEmpty() || _uiState.value.discBuild != null) return
+        _uiState.value.copyWaits.keys.forEach { copySeen.remove(it) }
+        checkCopies(games)
+    }
+
+    /**
+     * Small things that a copy lacks and the game can do without, such as the pictures of its page: older files don't have them. They come by themselves
+     * and say nothing about it. Only the moment in which they are added is not a moment for playing.
+     */
+    private fun completeCopies(games: List<GameEntry>) {
+        if (games.none(::piecesCome)) return
+        if (!completing.compareAndSet(false, true)) { completeAgain.set(true); return }
+        viewModelScope.launch(Dispatchers.IO) {
+            val seen = HashSet<String>()
+            try {
+                while (true) {
+                    val game = _uiState.value.allGames.firstOrNull { it.id !in seen && piecesCome(it) } ?: break
+                    val (stamp, data) = piecesOf(game) to File(game.dataPackPath!!)
+                    val lacks = Lack.read(NativePortBridge.copyGap(game.archivePath!!, data.path))?.filter { it.at != null }
+                    if (lacks.isNullOrEmpty()) { prefs.edit().putString("pieces:${game.id}", stamp).apply(); continue }
+                    seen += game.id
+                    val bytes = lacks.sumOf { it.size }
+                    if (bytes > PIECES_ANYWHERE && (bytes > AutoUpdate.MOST || !freeNetwork() || !settings().autoUpdateGames)) continue
+                    val brought = runCatching { bringPieces(game.id, File(game.archivePath), data) }
+                    val trouble = brought.exceptionOrNull() ?: brought.getOrNull()?.second
+                    if (trouble != null) {
+                        Log.w("Paradox", "${game.id} didn't get all of its pieces", trouble)
+                        // Without internet they come another time. If that place hasn't got them any more, the page is made without them.
+                        if (Trouble.why(trouble).let { Trouble.OFFLINE !in it && Trouble.SILENT !in it }) piecesGone += stamp
+                        continue
+                    }
+                    while (runnerAlive() || _uiState.value.run { discBuild != null || updates.running != null }) delay(2000)
+                    // Meanwhile it may have got an update or another copy.
+                    val now = _uiState.value.allGames.firstOrNull { it.id == game.id }
+                    if (now == null || !piecesCome(now) || piecesOf(now) != stamp || !joining.compareAndSet(false, true)) continue
+                    try {
+                        val why = addPieces(now, data, makers.of(game.id)) ?: takeCopy(now, data)
+                        // The file has another fingerprint now. Everything that its makers offer is in it, so nobody has to look once more and the page can be made.
+                        if (why == null) prefs.edit().putString("pieces:${game.id}", piecesOf(now)).apply()
+                        else if (!why.contains("cancelled")) { Log.w("Paradox", "${game.id}: $why"); piecesGone += stamp }
+                    } finally { joining.set(false) }
+                }
+            } finally {
+                completing.set(false)
+                if (completeAgain.getAndSet(false)) completeCopies(_uiState.value.allGames)
+                skinQueue.look(_uiState.value.allGames)
+            }
+        }
+    }
+    private val completing = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Something changed while it worked, so it looks once more. */
+    private val completeAgain = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Their makers don't offer them any more. Asked again at the next start. */
+    private val piecesGone: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private fun piecesOf(g: GameEntry) = "${g.build} ${dataPins.rootOf(g.id)}"
+
+    /** This game can be played, and nobody has looked yet whether its copy lacks something, or that is on its way. */
+    private fun piecesCome(g: GameEntry): Boolean = !g.remote && g.requiresCopy.isNotBlank() && g.sound && !g.needsCopy && g.dataPackPath != null &&
+        piecesOf(g).let { it !in piecesGone && prefs.getString("pieces:${g.id}", null) != it }
+
     /** Which file was compared with which list last, so a wrong one isn't read again and again. */
     private val copySeen = java.util.concurrent.ConcurrentHashMap<String, String>()
     private fun stampOf(g: GameEntry) = File(g.dataPackPath.orEmpty()).let { "${it.path}|${it.length()}|${it.lastModified()}|${g.copyList}" }
 
     /** Compares [file] with everything the game needs, then puts it in its place. Null: it fits. Else why not, and nothing was moved. */
-    private suspend fun takeCopy(game: GameEntry, file: File): String? {
+    private suspend fun takeCopy(game: GameEntry, file: File, used: Boolean = false): String? {
         val pack = game.archivePath ?: return "the game itself is missing"
         val out = File(File(pack).parentFile, "${GpackReader.dataName(game.id)}.data.paradox")
         _uiState.update { it.copy(discBuild = DiscBuild(game.id, file.path, 0, file.length(), copy = true)) }
@@ -1866,19 +2266,59 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         poll.cancel()
         val why = if (!said.startsWith("=")) said else {
             val root = said.drop(1)
-            fun into(made: File) = made.canonicalPath == out.canonicalPath || dataPins.replace(game.id, made, out, root)
-            val there = into(file) || runCatching {
-                // Another storage: a copy is made first. What was here stays until it is complete.
-                val near = File(out.path + ".new")
-                try { bringer.take(Source(file.name, file.length(), null) { file.inputStream() }, near) { p -> setProgressBanner("Copying ${game.title}: ${(p * 100).toInt()}%"); true }; into(near) } finally { near.delete(); clearProgressBanner() }
-            }.getOrDefault(false)
-            if (there) { dataPins.proven(game.id, root, game.copyList); null } else "there is not enough room for it"
+            if (putData(game, file, out, root, used)) { dataPins.proven(game.id, root, game.copyList); null } else "there is not enough room for it"
         }
         _uiState.update { it.copy(discBuild = null, copyTroubles = if (why == null || why.contains("cancelled")) it.copyTroubles - game.id else it.copyTroubles + (game.id to why.trimEnd('.').replaceFirstChar { c -> c.uppercase() } + ".")) }
         if (why == null) copySeen.remove(game.id)
         applyScan(scan(settings()))
         return why
     }
+
+    /** Puts [file] at [out], where the game looks for its data, known by [root] from now on. [used]: it was the game itself, see [Bringer.settle]. */
+    private fun putData(game: GameEntry, file: File, out: File, root: String, used: Boolean): Boolean = Bringer.settle(game.archivePath?.let(::File), file, out, used,
+        into = { made -> made.canonicalPath == out.canonicalPath || dataPins.replace(game.id, made, out, root) },
+        copy = { near -> try { bringer.take(Source(file.name, file.length(), null) { file.inputStream() }, near) { p -> setProgressBanner("Copying ${game.title}: ${(p * 100).toInt()}%"); true } } finally { clearProgressBanner() } })
+
+    /** A file with everything in it whose game is to join ours. It is remembered until that is done, so a stop in between loses nothing. */
+    private fun wholeOf(id: String): File? = prefs.getString("whole:$id", null)?.let(::File)?.takeIf { it.isFile }
+    private fun keepWhole(id: String, file: File?) { prefs.edit().apply { if (file == null) remove("whole:$id") else putString("whole:$id", file.path) }.commit() }
+
+    /**
+     * [whole] has everything in it, and [game] is ours. Only the game itself stays in that file, which becomes the data of ours: as if the player had
+     * brought their disc or their copy. Nothing is copied, so it takes seconds, and from then on every update is small. What doesn't fit changes nothing.
+     * Null: done. Else why not.
+     */
+    private suspend fun joined(game: GameEntry, whole: File): String? {
+        val pack = game.archivePath ?: return "the game itself is missing"
+        if (refusalOf(pack).isNotEmpty()) return "the new version can't be used"
+        if (!joining.compareAndSet(false, true)) return "cancelled"
+        try {
+            keepWhole(game.id, whole)
+            // Never under a game that runs: it may be the one that is read from this file.
+            while (runnerAlive()) delay(2000)
+            _uiState.update { it.copy(discBuild = DiscBuild(game.id, whole.path, 0, whole.length(), copy = true)) }
+            val spec = (runCatching { JSONObject(game.requiresDisc) }.getOrNull() ?: JSONObject().put("pack", pack)).put("game", game.id).put("title", game.title).put("whole", true)
+            // What that file lacks for this version. Small things may come later ([completeCopies]).
+            stopPieces.set(false)
+            if (game.requiresCopy.isNotBlank()) runCatching { bringPieces(game.id, File(pack), whole, stop = stopPieces::get) }
+                .onSuccess { if (it != null) spec.put("brought", it.first.path) }.onFailure { keepWhole(game.id, null); return if (it is UpdateCancelled) "cancelled" else Trouble.why(it) }
+            val poll = watchDisc()
+            val error = runCatching { NativePortBridge.nativeDiscBuild(whole.path, "", spec.toString()) }.getOrElse { it.message ?: "failed" }
+            poll.cancel()
+            if (spec.has("brought") && (error == null || "damaged" in error)) makers.drop(game.id)
+            val why = error ?: if (game.requiresDisc.isBlank()) takeCopy(game, whole, used = true) else {
+                val out = File(File(pack).parentFile, "${GpackReader.dataName(game.id)}.data.paradox")
+                if (NativePortBridge.packRoot(whole.path)?.let { putData(game, whole, out, it, used = true) } == true) null else "there is not enough room for it"
+            }
+            keepWhole(game.id, null)
+            return why
+        } finally {
+            _uiState.update { it.copy(discBuild = null) }
+            applyScan(scan(settings()))
+            joining.set(false)
+        }
+    }
+    private val joining = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private suspend fun buildDataPack(game: GameEntry, image: File) {
         val pack = game.archivePath?.let(::File) ?: return
@@ -1972,6 +2412,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         val g = _uiState.value.allGames.firstOrNull { it.id == gameId } ?: return
         val path = g.dataPackPath ?: return
         viewModelScope.launch(Dispatchers.IO) {
+            arrivals.gone(gameId, File(path), elsewhere.files())
             val ok = File(path).delete()
             applyScan(scan(settings()))
             showBanner(when {
@@ -1992,6 +2433,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
                 showBanner("Close the game before removing it.")
                 return@launch
             }
+            arrivals.gone(gameId, File(path), elsewhere.files())
             val ok = File(path).delete()
             if (ok) {
                 g.dataPackPath?.let { File(it).delete() }
@@ -2014,9 +2456,11 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
         val st = _uiState.value
         setProgressBanner("Building the debug report…")
         viewModelScope.launch(Dispatchers.IO) {
+            // Whether a file is damaged is worth a few seconds.
+            withTimeoutOrNull(30_000) { readingJob?.join() }
             val zip = runCatching {
                 DebugLog.buildReport(getApplication(), st.capabilities, st.allGames,
-                    prefs.all.filterKeys { !it.startsWith("variant:") }, st.settings.debugLog)
+                    prefs.all.filterKeys { !it.startsWith("variant:") } + wholeFiles.said(st.allGames.filter { !it.remote }.flatMap(::filesOf)), st.settings.debugLog)
             }
             clearProgressBanner()
             withContext(Dispatchers.Main) {
@@ -2053,6 +2497,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cancelDiscBuild() {
         sounds.playBack()
+        stopPieces.set(true)
         NativePortBridge.nativeDiscCancel()
     }
 
@@ -2243,7 +2688,8 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Port options for a launch: the active preset's values, then the player's own (which win). */
-    fun launchTweaks(game: GameEntry): Map<String, String> = tuner().launchTweaks(game, tunedOf(game))
+    fun launchTweaks(game: GameEntry): Map<String, String> = tuner().launchTweaks(game, tunedOf(game)) +
+        prefs.getInt("memory_ends:${game.id}", 0).let { if (it > 0 && game.lessMemory) mapOf("memory_ends" to "$it") else emptyMap() }
 
     /** What the launcher itself applies: a game's own resolution and frame rate settings come first. */
     fun launchProfile(game: GameEntry): GameProfile = tuner().launchProfile(game, tunedOf(game))
@@ -2270,7 +2716,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
     fun launchExtras(game: GameEntry): Map<String, String> {
         val p = deviceProfile
         val m = mutableMapOf(
-            "device.gpu_score" to p.gpuScore.toString(), "device.cpu_score" to p.cpuScore.toString(),
+            "device.gpu_score" to p.gpuScore.toString(), "device.cpu_score" to p.cpuScore.toString(), "last.end" to prefs.getString("last_end", "").orEmpty(),
             "device.fast_cores" to p.fastCores.toString(), "device.soc" to p.soc
         )
         tuner().activePreset(game, tunedOf(game))?.let { m["preset"] = it.id }
@@ -2441,6 +2887,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             extraContentPaths = extra,
             autoUpdateCheck = prefs.getBoolean("auto_update_check", true),
             autoUpdateGames = prefs.getBoolean("auto_update_games", true),
+            takeArrivals = prefs.getBoolean("take_arrivals", true),
             globalProfile = globalProfile,
             titleMusic = prefs.getBoolean("title_music", true),
             dress = prefs.getBoolean("dress", true),
@@ -2469,6 +2916,7 @@ class ParadoxViewModel(app: Application) : AndroidViewModel(app) {
             .putBoolean("demo_entries", s.showDemoEntries)
             .putBoolean("auto_update_check", s.autoUpdateCheck)
             .putBoolean("auto_update_games", s.autoUpdateGames)
+            .putBoolean("take_arrivals", s.takeArrivals)
             .putString("extra_paths", s.extraContentPaths.joinToString("\n"))
             .putString("global_profile", gp.toString())
         if (!s.glyphAuto) e.putString("glyph_style", s.glyphStyle.name)

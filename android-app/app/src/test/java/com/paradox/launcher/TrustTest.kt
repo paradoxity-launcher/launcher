@@ -32,8 +32,9 @@ class TrustTest {
 
         pins(store).pin("b", planted.path)
         assertTrue(pins(store).matches("b", planted.path))
+        assertTrue(pins(store).fits("b", planted.path)); assertFalse("its page asks for the disc", pins(store).fits("a", planted.path))
         planted.writeText("changed")
-        assertFalse(pins(store).matches("b", planted.path))
+        assertFalse(pins(store).matches("b", planted.path)); assertFalse(pins(store).fits("b", planted.path))
         assertFalse(pins(store).matches("b", File(tmp.root, "gone").path))
     }
 

@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use crate::error::{ParadoxError, Result};
-use crate::format::PackKind;
+use crate::format::{PackKind, VfsFileEntry};
 use crate::trust::{pack_root, PublisherKey};
 use crate::vfs::ParadoxVfs;
 
@@ -139,6 +139,54 @@ pub struct Edit {
     pub json: BTreeMap<String, serde_json::Value>,
 }
 
+/// Where the makers of the player's files offer them to everybody. These stand in [`SOURCES`], a file of the signed pack beside the list and
+/// not in it, because another list would mean that every copy out there is read again. Nor does `port.json` name it: launchers before this
+/// compare what that says about the copy word by word, and would take the game for one that wants another copy.
+/// So a launcher gets what a copy lacks by itself, from whoever made it. None of it ever lies with us.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Source {
+    /// A folder in the pack (`art/`) or one file.
+    pub to: String,
+    /// The address of that folder or file.
+    pub at: String,
+}
+
+pub const SOURCES: &str = "sources.json";
+
+impl Source {
+    /// The address of `path`, if this rule is about it.
+    fn address(&self, path: &str) -> Option<String> {
+        let rest = if self.to.ends_with('/') { path.strip_prefix(self.to.as_str())? } else if path == self.to { "" } else { return None };
+        if !self.at.starts_with("https://") || rest.is_empty() == self.to.ends_with('/') {
+            return None;
+        }
+        let plain = |b: u8| b.is_ascii_alphanumeric() || b"-._~/".contains(&b);
+        Some(self.at.clone() + &rest.bytes().map(|b| if plain(b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>())
+    }
+}
+
+/// A file of the list that a copy lacks, or has in another version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Lack {
+    pub path: String,
+    pub size: u64,
+    pub blake3: String,
+    /// Where its maker offers it. Without it only the player can bring it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+    /// The game can't start without it.
+    pub must: bool,
+}
+
+/// What of a copy belongs into its data pack ([`Needs::part_of`]).
+pub struct Part {
+    pub files: Vec<VfsFileEntry>,
+    /// Path, file on this device and hash of what the copy lacked and was brought for it.
+    pub new: Vec<(String, std::path::PathBuf, String)>,
+    /// The list of them a game may want ([`Contents`]).
+    pub list: Option<(String, Vec<u8>)>,
+}
+
 /// Endings that may never be free: something could run.
 const RUNS: [&str; 12] = ["jar", "zip", "class", "js", "mjs", "zs", "so", "dll", "exe", "dex", "apk", "sh"];
 const FREE_FILES: usize = 20_000;
@@ -155,6 +203,11 @@ impl Needs {
 
     /// The list in a game's pack. With a `publisher` only one that key signed.
     pub fn of(pack: &Path, publisher: Option<PublisherKey>) -> Result<Self> {
+        Ok(Self::with_sources(pack, publisher)?.0)
+    }
+
+    /// The same, and where its files are offered. A pack that says nothing about that has no such places.
+    pub fn with_sources(pack: &Path, publisher: Option<PublisherKey>) -> Result<(Self, Vec<Source>)> {
         let vfs = match publisher {
             Some(key) => ParadoxVfs::mount_trusted(pack, None, 8 << 20, key)?,
             None => ParadoxVfs::mount(pack, None, 8 << 20)?,
@@ -165,7 +218,14 @@ impl Needs {
         if needs.game != meta.id {
             return Err(ParadoxError::InvalidPath("the list belongs to another game".into()));
         }
-        Ok(needs)
+        let sources = if vfs.exists(SOURCES) { serde_json::from_slice(&vfs.read_all(SOURCES)?)? } else { Vec::new() };
+        Ok((needs, sources))
+    }
+
+    /// The files of this list that are missing among `has` (path to size) or are others. `known`: hashes that are already known.
+    pub fn lacks(&self, has: &std::collections::HashMap<&str, u64>, known: &BTreeMap<String, String>, sources: &[Source]) -> Vec<Lack> {
+        self.files.iter().filter(|(p, Need(hash, n))| has.get(p.as_str()) != Some(n) || known.get(*p).is_some_and(|k| k != hash))
+            .map(|(p, Need(hash, n))| Lack { path: p.clone(), size: *n, blake3: hash.clone(), at: sources.iter().find_map(|s| s.address(p)), must: !self.may_miss(p) }).collect()
     }
 
     pub fn bytes(&self) -> u64 {
@@ -175,6 +235,57 @@ impl Needs {
     /// A copy without this file is still complete.
     pub fn may_miss(&self, path: &str) -> bool {
         self.optional.iter().any(|o| path.starts_with(o.as_str()))
+    }
+
+    /// What a complete game or an older copy `vfs` has of the player's files: all of this list, their settings, and the list of them a game
+    /// may want ([`Contents`]). Every byte is compared. Files our new part has itself (`ours`) are not theirs. What is missing or another
+    /// version is taken from the folder `brought`, where files are named by their hash.
+    pub fn part_of(&self, vfs: &ParadoxVfs, ours: &std::collections::HashSet<String>, brought: Option<&Path>, progress: Progress, cancel: &AtomicBool) -> Result<Part> {
+        let there = |path: &str| {
+            let Need(hash, n) = self.files.get(path)?;
+            let file = brought.filter(|_| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))?.join(hash);
+            file.metadata().is_ok_and(|m| m.is_file() && m.len() == *n).then(|| (path.to_string(), file, hash.clone()))
+        };
+        let mut new = Vec::new();
+        let files: std::collections::HashMap<&str, &VfsFileEntry> = vfs.manifest().files.iter().map(|f| (f.path.as_str(), f)).collect();
+        let size = |p: &str| files.get(p).map(|f| f.size);
+        let mut bad: Vec<String> = Vec::new();
+        let mut keep: BTreeMap<String, Option<&str>> = BTreeMap::new();
+        for (path, Need(hash, n)) in &self.files {
+            if size(path) == Some(*n) { keep.insert(path.clone(), Some(hash)); } else if let Some(f) = there(path) { new.push(f); } else if !self.may_miss(path) { bad.push(path.clone()); }
+        }
+        for a in &self.assets {
+            if !size(&a.index).is_some_and(|n| n <= 16 << 20) { bad.push(a.index.clone()); continue; }
+            keep.insert(a.index.clone(), None);
+            for (path, n) in a.files(&vfs.read_all(&a.index)?)? {
+                if size(&path) == Some(n) { keep.insert(path, None); } else { bad.push(path); }
+            }
+        }
+        let look: Vec<(&str, u64, &str)> = self.files.iter().filter(|(p, _)| keep.contains_key(*p)).map(|(p, n)| (p.as_str(), n.1, n.0.as_str())).collect();
+        for path in differing(vfs, &look, progress, cancel)? {
+            keep.remove(&path);
+            if let Some(f) = there(&path) { new.push(f); } else if !self.may_miss(&path) { bad.push(path); }
+        }
+        if let Some(first) = bad.first() {
+            return Err(ParadoxError::NotFound(format!("{} of {} files of {} are missing or others, such as {first}", bad.len(), self.files.len(), self.title)));
+        }
+        for f in &vfs.manifest().files {
+            if !keep.contains_key(&f.path) && !self.files.contains_key(&f.path) && !ours.contains(&f.path) && self.free(&f.path).is_some_and(|r| f.size <= r.most) {
+                keep.insert(f.path.clone(), None);
+            }
+        }
+        let list = self.contents.as_ref().map(|c| -> Result<_> {
+            let mut all = Vec::new();
+            for (path, hash) in keep.iter().filter(|(p, _)| c.under.iter().any(|u| p.starts_with(u.as_str()))) {
+                let blake3 = match hash { Some(h) => h.to_string(), None => blake3::hash(&vfs.read_all(path)?).to_hex().to_string() };
+                all.push(Listed { path: path.clone(), size: files[path.as_str()].size, blake3 });
+            }
+            all.extend(new.iter().filter(|(p, ..)| c.under.iter().any(|u| p.starts_with(u.as_str()))).map(|(p, _, hash)| Listed { path: p.clone(), size: self.files[p].1, blake3: hash.clone() }));
+            all.sort();
+            keep.remove(&c.path);
+            Ok((c.path.clone(), serde_json::to_vec(&all)?))
+        }).transpose()?;
+        Ok(Part { files: keep.keys().map(|p| VfsFileEntry { executable: false, ..files[p.as_str()].clone() }).collect(), new, list })
     }
 
     /// The rule that lets `path` be as the player has it.
@@ -193,6 +304,22 @@ impl Needs {
 /// `name*` fits everything that starts so.
 fn starts(pattern: &str, name: &str) -> bool {
     pattern.strip_suffix('*').map_or(pattern == name, |p| name.starts_with(p))
+}
+
+/// What the player's part of `theirs`, a data pack or a complete game, lacks for the game's `pack`. Nothing of it is read but its lists, so a
+/// file that is damaged or was changed in secret isn't found here: [`check`] does that.
+pub fn gap(pack: &Path, publisher: Option<PublisherKey>, theirs: &Path) -> Result<Vec<Lack>> {
+    let (needs, sources) = Needs::with_sources(pack, publisher)?;
+    let vfs = ParadoxVfs::mount(theirs, None, 8 << 20)?;
+    let meta = vfs.quick_meta();
+    let whose = if meta.kind == PackKind::Data { &meta.target_game } else { &meta.id };
+    if *whose != needs.game {
+        return Err(ParadoxError::InvalidPath(format!("this file is {whose}, not {}", needs.game)));
+    }
+    let has: std::collections::HashMap<&str, u64> = vfs.manifest().files.iter().map(|f| (f.path.as_str(), f.size)).collect();
+    let known: Vec<Listed> = needs.contents.as_ref().filter(|c| has.get(c.path.as_str()).is_some_and(|n| *n <= 16 << 20))
+        .and_then(|c| vfs.read_all(&c.path).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    Ok(needs.lacks(&has, &known.into_iter().map(|l| (l.path, l.blake3)).collect(), &sources))
 }
 
 /// Compares the data pack `data` with the list in the game's `pack`. Returns the hash it is known by from now on.
@@ -261,14 +388,22 @@ pub fn check(pack: &Path, publisher: Option<PublisherKey>, data: &Path, progress
         return Err(ParadoxError::NotFound(format!("{} of {} files are missing, such as {first}", missing.len(), needs.files.len())));
     }
 
+    if let Some(path) = differing(&vfs, &look, progress, cancel)?.first() {
+        return refuse(format!("{path} is not the one {} needs", needs.title));
+    }
+    Ok(root)
+}
+
+/// Reads every file of `look` (path, size, hash) once, on up to four threads. Gives back those that are others.
+fn differing(vfs: &ParadoxVfs, look: &[(&str, u64, &str)], progress: Progress, cancel: &AtomicBool) -> Result<Vec<String>> {
     let (total, done, next) = (look.iter().map(|l| l.1).sum::<u64>(), AtomicU64::new(0), AtomicUsize::new(0));
-    let wrong: Mutex<Option<ParadoxError>> = Mutex::new(None);
+    let (stop, other): (Mutex<Option<ParadoxError>>, Mutex<Vec<String>>) = Default::default();
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 4);
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| {
                 let mut buf = vec![0u8; 1 << 20];
-                while wrong.lock().unwrap().is_none() {
+                while stop.lock().unwrap().is_none() {
                     let Some(&(path, size, hash)) = look.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
                     let mut one = || -> Result<()> {
                         let mut h = blake3::Hasher::new();
@@ -287,21 +422,21 @@ pub fn check(pack: &Path, publisher: Option<PublisherKey>, data: &Path, progress
                             progress(done.fetch_add(n as u64, Ordering::Relaxed) + n as u64, total);
                         }
                         vfs.close(handle)?;
-                        if at == size && h.finalize().to_hex().as_str() == hash {
-                            return Ok(());
+                        if at != size || h.finalize().to_hex().as_str() != hash {
+                            other.lock().unwrap().push(path.to_string());
                         }
-                        Err(ParadoxError::Untrusted(format!("{path} is not the one {} needs", needs.title)))
+                        Ok(())
                     };
                     if let Err(e) = one() {
-                        wrong.lock().unwrap().get_or_insert(e);
+                        stop.lock().unwrap().get_or_insert(e);
                     }
                 }
             });
         }
     });
-    match wrong.into_inner().unwrap() {
+    match stop.into_inner().unwrap() {
         Some(e) => Err(e),
-        None => Ok(root),
+        None => Ok(other.into_inner().unwrap()),
     }
 }
 

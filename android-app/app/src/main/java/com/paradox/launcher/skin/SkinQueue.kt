@@ -17,7 +17,8 @@ import java.io.File
  *
  * [room]: a folder to work in, on the same storage as the looks. [data]: which copy of the game the player has, as its hash. [make]: asks the game
  * ([SkinMaker]). [end]: stops that at once.
- * [able]: it could be played now, so everything is there. [done]: a new look has arrived.
+ * [able]: it could be played now, so everything is there. [done]: a new look has arrived. [plain]: it was tried often enough
+ * with this copy, so the page stays as it is.
  */
 internal class SkinQueue(
     private val scope: CoroutineScope,
@@ -27,6 +28,7 @@ internal class SkinQueue(
     private val make: suspend (GameEntry, File) -> SkinMaker.Made,
     private val end: () -> Unit,
     private val able: (GameEntry) -> Boolean,
+    private val plain: (GameEntry, String) -> Unit = { _, _ -> },
     private val done: () -> Unit
 ) {
     private var games = emptyList<GameEntry>()
@@ -93,6 +95,7 @@ internal class SkinQueue(
             job = null
         }
         if (!stopped && why == null) done()
+        if (answer is SkinMaker.Made.No && !made.wants(g.id, g.build, copy)) plain(g, copy)
         next()
     }
 }

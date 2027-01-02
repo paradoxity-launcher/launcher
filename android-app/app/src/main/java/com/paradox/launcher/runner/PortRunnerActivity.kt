@@ -50,6 +50,7 @@ import com.paradox.launcher.BuildConfig
 import com.paradox.launcher.R
 import com.paradox.launcher.account.MeStore
 import com.paradox.launcher.audio.Sfx
+import com.paradox.launcher.debug.Exact
 import com.paradox.launcher.driver.DriverManager
 import com.paradox.launcher.feel.Feel
 import com.paradox.launcher.feel.PoolSpeaker
@@ -103,7 +104,9 @@ import com.paradox.launcher.social.NetNames
 import com.paradox.launcher.social.NetPlayer
 import com.paradox.launcher.social.NetRoom
 import com.paradox.launcher.social.ParadoxNetwork
+import com.paradox.launcher.social.NearWay
 import com.paradox.launcher.social.PlayLink
+import com.paradox.launcher.social.Social
 import com.paradox.launcher.ui.buttons.PadButtonPainter
 import com.paradox.launcher.update.UpdatesState
 import java.io.File
@@ -113,6 +116,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -193,11 +197,13 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
      *  so a held touch button (or the stick) keeps working alongside the real pad. */
     private var touchFingers = 0
     private var touchHidePending by mutableStateOf(false)
-    /** The pack's pad pictures, decoded once (after onCreate has read the launch config). */
     /** For a game that reads the fingers itself (SDK v8). */
     private val fingers = RawTouches(NativePortBridge::touch)
 
-    private val touchSkin: TouchSkin? by lazy { TouchSkin.load(launchConfig.touchSkinPath, launchConfig.touchSkin) }
+    /** The pack's pad pictures, decoded once (after onCreate has read the launch config), straight out of the pack. */
+    private val touchSkin: TouchSkin? by lazy {
+        TouchSkin.load(launchConfig.touchSkin) { GpackReader.art(File(intent.getStringExtra(EXTRA_ARCHIVE_PATH).orEmpty()), "touch") }
+    }
 
     /** Where the player put this game's touch controls. */
     private val touchStore by lazy { TouchPlaceStore(filesDir, gameId) }
@@ -311,7 +317,8 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
         lifecycleScope.launch { makeMenu(File(archivePath)) }
         lifecycleScope.launch { network.room.collect { onlineGame.seat(it); onlineChanged() } }
         lifecycleScope.launch { network.refused.collect { onlineGame.refused(it); onlineChanged() } }
-        lifecycleScope.launch { network.state.collect { onlineGame.network(it.open); onlineChanged() } }
+        lifecycleScope.launch { network.state.collect { onlineGame.network(it.open); goesOver(it); onlineChanged() } }
+        lifecycleScope.launch { combine(network.waits, network.state) { w, s -> if (w) s.waitsFor(onlineGame.view.with, gameId) else "" }.distinctUntilChanged().collect { if (onlineGame.visit) { onlineGame.waits(it); onlineChanged() } } }
         lifecycleScope.launch { network.state.map { it.open }.distinctUntilChanged().collectLatest { if (it) cloud?.online()?.let(::wentOn) } }
         lifecycleScope.launch { sheets.state.collect { if (asked && it.isEmpty()) { asked = false; if (!menuOpen) closed() } } }
         if (launchConfig.visit.isNotEmpty()) network.visit(launchConfig.visit)
@@ -621,13 +628,15 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
     /** The game did not start: say why, and offer the way back. */
     private fun fail(status: String) {
         val p = StartProblem.of(status)
+        val which = "$gameTitle ${intent.getStringExtra(EXTRA_GAME_VERSION).orEmpty()}".trim()
+        val exact = listOf(Exact.clean(p.details), which, Exact.device())
         sheets.closeAll()
         sheets.open {
-            Leaving.failed(gameTitle, p.text, ::exitPort) {
-                getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Paradox", "Game: $gameTitle ($gameId)\nDriver: $driverName\n${p.details}"))
+            Leaving.failed(gameTitle, p.text, ::exitPort, { driverManager.toldWhy(report = true); exitPort() }, {
+                getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Paradox", "Game: $which ($gameId)\nDriver: $driverName\n${p.details}\n${exact.last()}"))
                 feel.ok()
                 over.said = Said("Copied")
-            }
+            }, exact)
         }
         problem = p
         driverManager.toldWhy()
@@ -878,9 +887,29 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
     private val onlineGame get() = meets ?: meet(launchConfig.visit)
     private fun meet(host: String) = OnlineGame(host, launchConfig.live) { n -> menu?.hails?.say(Hailed(n.who, title = n.title, text = n.text, bye = !n.good)) }.also { meets = it }
 
+    /** The friend whose invite was taken in the middle of this game. It goes over as soon as theirs is there. */
+    private var soon = ""
+
+    private fun goesOver(s: Social) {
+        val host = soon.takeIf { it.isNotEmpty() && s.open } ?: return
+        if (s.hasPlace(host, gameId)) return goTo(host)
+        if (s.goesTo(host)) return
+        soon = ""
+        onlineGame.waits("")
+        // Taken back, or they never started the game. If the player changed their mind, they know.
+        if (s.person(host) != null) menu?.hails?.say(Hailed(host, title = "@$host did not start the game", text = "You play on here", bye = true))
+    }
+
     /** The running game goes over to a friend's. It saves its own and closes it by itself. */
     private fun goTo(host: String) {
         menu?.close(sound = false)
+        // Their game may still be loading. Nobody has to look at an empty page for that: the own one goes on until then.
+        if (network.state.value.let { it.goesTo(host) && !it.hasPlace(host, gameId) }) {
+            soon = host
+            onlineGame.waits("Waiting for @$host")
+            return onlineChanged()
+        }
+        soon = ""
         // First the visit, so that whoever was here before is no news any more.
         meet(host).network(network.state.value.open)
         lifecycleScope.launch {
@@ -905,6 +934,7 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
     private var onlineView: OnlineView get() = over.online; set(v) { over.online = v }
     private var way: PlayLink? = null
     private var wayTo: NetRoom? = null
+    private val wifi by lazy { QuickWifi(this) }
 
     override fun netReport(json: String) {
         val r = NetReport.of(json) ?: return
@@ -927,13 +957,15 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
         if (room != wayTo) {
             way?.close()
             wayTo = room
-            way = room?.let { PlayLink(it, NativePortBridge.net) { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY) } }
+            val home = room?.takeIf { it.near.isNotEmpty() }?.let { NearWay(it, network::near, network::theirs, NativePortBridge.net::listens) }
+            way = room?.let { PlayLink(it, NativePortBridge.net, home) { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY) } }
         }
         if (v.with != before.with) {
             // The second place is theirs: nobody here can take it meanwhile.
             gamepads.players = if (v.with.isEmpty()) launchConfig.localPlayers else 1
             menu?.players?.look()
         }
+        wifi.hold(room != null)
         plays()
         if (v.over != null && before.over == null) { if (launchConfig.live && entryRunning) comeHome(v.over) else visitOver(v.over, v.again) }
     }
@@ -963,6 +995,16 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
         online(true)
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (firstFramePresented) driverManager.away(false)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (firstFramePresented && !exitRequested) driverManager.away(true)
+    }
+
     override fun onPause() {
         play.pause()
         fingers.stop()
@@ -987,6 +1029,7 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
         inputManager?.unregisterInputDeviceListener(inputListener)
         inputManager = null
         way?.close()
+        wifi.hold(false)
         kotlin.concurrent.thread { speaker.turn(false) }
         if (!entryRunning) unmountPort()
         play.close()
@@ -995,6 +1038,7 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
         // (games keep things in memory that don't survive a second start), and the launcher sees that nothing runs any more: only then it says
         // why a game closed before its first picture, takes the saves and goes on with what waited for the game.
         if (launchAttempted && (exitRequested || isFinishing)) {
+            driverManager.endsInOrder()
             android.os.Process.killProcess(android.os.Process.myPid())
         }
     }
@@ -1010,17 +1054,18 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
     private fun exitPort() {
         if (exitRequested) return
         exitRequested = true
-        checkFirstFrame()   // the boot mark is cleared only by a presented frame
+        checkFirstFrame()   // only a presented frame says that the start was fine
+        if (firstFramePresented) driverManager.endsInOrder()   // from here on the player has left, whatever happens while it ends
         if (onlineGame.visit) driverManager.clearBootingMark()   // left while joining: nothing failed
-        if (wayTo == null) { finish(); return }
-        // A goodbye, so the other one doesn't wait for this player to come back.
+        if (wayTo == null && !network.waits.value) { finish(); return }
+        // A goodbye, so the other one doesn't wait for this player to come (back).
         lifecycleScope.launch { kotlinx.coroutines.withTimeoutOrNull(800) { network.leaveRoom() }; finish() }
     }
 
     private fun checkFirstFrame(frames: Long = NativePortBridge.nativePresentedFrames()) {
         if (!firstFramePresented && frames > 0) {
             firstFramePresented = true
-            driverManager.clearBootingMark()
+            driverManager.pictured()
             plays()
         }
     }
@@ -1041,6 +1086,7 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
             runOnUiThread {
                 checkFirstFrame()
                 entryRunning = false
+                if (error == null && firstFramePresented) driverManager.endsInOrder()
                 if (isDestroyed || error == null) {
                     // A port that returns before any frame (e.g. its renderer could not start
                     // on this driver) keeps the boot mark, so the launcher's guard reverts it.
@@ -1270,6 +1316,7 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
         private const val OPEN_MENU = "menu.open"
         const val EXTRA_GAME_ID = "game_id"
         const val EXTRA_GAME_TITLE = "game_title"
+        const val EXTRA_GAME_VERSION = "game_version"
         const val EXTRA_ENGINE = "engine"
         const val EXTRA_ARCHIVE_PATH = "archive_path"
         const val EXTRA_ENTRY_LIB = "entry_lib"
@@ -1305,11 +1352,13 @@ class PortRunnerActivity : ComponentActivity(), GameMenuHost, NativePortBridge.G
             cacheMb: Int,
             gpuTurbo: Boolean,
             showHud: Boolean,
-            config: LaunchConfig = LaunchConfig()
+            config: LaunchConfig = LaunchConfig(),
+            version: String = ""
         ): Intent = Intent(context, PortRunnerActivity::class.java).apply {
             putExtra(EXTRA_LAUNCH_CONFIG, config.toJson())
             putExtra(EXTRA_GAME_ID, gameId)
             putExtra(EXTRA_GAME_TITLE, gameTitle)
+            putExtra(EXTRA_GAME_VERSION, version)
             putExtra(EXTRA_ENGINE, engine)
             putExtra(EXTRA_ARCHIVE_PATH, archivePath)
             putExtra(EXTRA_ENTRY_LIB, entryLib)

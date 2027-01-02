@@ -2,12 +2,14 @@
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
 package com.paradox.launcher.runner
 
-/** Why a game did not start: one sentence for the player, and the exact words for whoever fixes it. */
-class StartProblem(val text: String, val details: String) {
+/** Why a game did not start: one sentence for the player, and the exact words for whoever fixes it. [memory]: it says itself that there is too little. */
+class StartProblem(val text: String, val details: String, val memory: Boolean = false) {
     companion object {
         /** [status] is what the native host answered, with or without its "ERROR: ". */
         fun of(status: String): StartProblem {
-            val s = status.removePrefix("ERROR:").trim()
+            val all = status.removePrefix("ERROR:").trim()
+            // A game says it in a sentence, and on the next line what exactly it was.
+            val s = all.substringBefore('\n')
             val text = when {
                 "disc data" in s -> "Its data was changed after it was read. Remove it in Settings, Advanced, then add your disc or your copy again."
                 s.startsWith("Not started:") -> s.removePrefix("Not started:").trim().replaceFirstChar { it.uppercase() }.let { if (it.endsWith(".")) it else "$it." }
@@ -18,7 +20,7 @@ class StartProblem(val text: String, val details: String) {
                 "native host" in s -> "This launcher can't run games on this phone."
                 else -> "The game itself could not start."
             }
-            return StartProblem(text, s)
+            return StartProblem(text, all.removePrefix("$s\n"), "too little free memory" in s)
         }
     }
 }

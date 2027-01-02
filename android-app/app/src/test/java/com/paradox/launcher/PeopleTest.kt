@@ -179,6 +179,15 @@ class PeopleTest {
         h.update(emptyList()); h.update(listOf(one.copy(atMs = 9))); assertEquals("asked again later", 9L, now()!!.atMs)
     }
 
+    /** [seen on the handheld: "the game starts" stood there again eight minutes later, when it was over] */
+    @Test fun whatWasOnlyTrueThenIsNotSaidLater() {
+        val h = Hails(); val starts = Hailed("mika", title = "@mika is coming", text = "Harbour starts", now = true); val word = Hailed("rook", title = "@rook", text = "Join me")
+        h.say(starts); h.away(); assertNull("a game opens over it", h.showing.value)
+        h.say(word); h.say(starts); h.away(); assertEquals("what somebody wrote stays", word, h.showing.value); h.done(); assertNull(h.showing.value)
+        h.say(starts); h.say(word); h.away(); assertEquals("and nobody read it yet", word, h.showing.value); h.done()
+        h.say(starts); h.update(listOf(invite("mika", 4))); h.away(); assertEquals("an invite still waits for its answer", "@mika invites you", h.showing.value!!.title)
+    }
+
     @Test fun neverTwoAtOnce() {
         val h = Hails(); val guest = Hailed(seat = 1, title = "Player 2 is in", text = "Xbox controller"); val word = Hailed("mika", title = "@mika", text = "Join me")
         h.say(guest); h.say(word); assertEquals(guest, h.showing.value)

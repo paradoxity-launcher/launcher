@@ -215,7 +215,7 @@ class OverLook : PagesLookBase() {
         net.state.value = net.state.value.copy(invites = listOf(Invite("mika", GameRef("o", "The Long Voyage"), 5)))
         shown.play(600)
         wrong += look("over_invite")
-        assertTrue(shown.said("Answer in the menu, under Play together"))
+        assertTrue(shown.said("Open the menu to answer"))
         net.state.value = net.state.value.copy(invites = emptyList()); shown.play(400)
         over.said = Said("The controller is gone", "Connect it again to go on.")
         wrong += look("over_said")
@@ -245,6 +245,10 @@ class OverLook : PagesLookBase() {
         menu.tune(Tune.SetOwn("shadow", "1"))
         wrong += look("over_menu_invite")
         assertTrue(shown.said("Leave or restart") && shown.said("Some changes need a restart"))
+        // Opened after an invite, the question stands there at once.
+        menu.close(); net.state.value = net.state.value.copy(takes = true); menu.open()
+        wrong += look("over_menu_question")
+        assertTrue(shown.said("Accept") && shown.said("Not now")); sheets.back(); assertTrue(menu.open)
         wrong
     }
 
@@ -277,7 +281,9 @@ class OverLook : PagesLookBase() {
 
     @Test fun itDidNotWork() = all("failed") {
         over.playing = false
-        sheets.open { Leaving.failed("Lighthouse", StartProblem.of("ERROR: Not started: this game's code was changed or is damaged, or storage is full. Get the original from Updates").text, {}, {}) }
+        sheets.open { Leaving.failed("Lighthouse", StartProblem.of("ERROR: Not started: this game's code was changed or is damaged, or storage is full. Get the original from Updates").text, {}, {}, {}, listOf("Java: SIGSEGV (0xb) in C [libdriver.so+0x1f3a] vkQueueSubmit+0x10, thread \"Render thread\"", "Android: native-crash 11, used by the system itself",
+            "Last step: Loading the wheels (wheels)", "Memory: 11.3 GB, 3.1 GB free at the start, 5.8 GB used by the game",
+            "Lighthouse 1.4, Quality, view_preset high", "Maker Model, Android 15, Chip, 16 KB pages, launcher 9.9.9")) }
         val wrong = look("over_failed").toMutableList()
         sheets.closeAll(); sheets.open { Leaving.out("mika", "The connection was lost.", {}, {}) }
         wrong += look("over_out")
@@ -374,7 +380,7 @@ class OverLook : PagesLookBase() {
             android.graphics.Canvas(b).drawCircle(50f, 50f, 50f, android.graphics.Paint().apply { color = -1; isAntiAlias = true })
             art.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         }
-        skin = TouchSkin.load(art.path, """{"scale":1,"margin":0,"pictures":{"disc":[0,0,100,100]}}""")!!
+        skin = TouchSkin.load("""{"scale":1,"margin":0,"pictures":{"disc":[0,0,100,100]}}""") { art.readBytes() }!!
         own = PortTouchLayout.parse("""{"touch":true,"controls":[{"x":200,"y":60,"w":36,"h":36,"bits":4096,"picture":"disc"}]}""")!!; shown.play(64)
         finger(MotionEvent.ACTION_DOWN, 218f, 78f); assertEquals(4096, held); finger(MotionEvent.ACTION_UP, 218f, 78f); assertEquals(0, held); heard()
         finger(MotionEvent.ACTION_DOWN, 203f, 63f); assertEquals(0, held); finger(MotionEvent.ACTION_UP, 203f, 63f); heard("0 1 203 63", "0 3 203 63")

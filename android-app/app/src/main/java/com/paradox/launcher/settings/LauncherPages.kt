@@ -119,7 +119,8 @@ private fun folderRows(st: ParadoxUiState, vm: ParadoxViewModel) = buildList {
         else add(InfoRow("folder:$path", name, there, if (name == "ParadoxGames") "The folder where your games are." else "Also looked at. Games in it go when the launcher is removed.", details = listOf("Where" to placeOf(path))))
     }
     add(ActionRow("addfolder", "Add folder", "Pick another folder with games in it.", run = { vm.emit(LauncherEvent.AddFolder) }))
-    add(ActionRow("rescan", "Look for games", "Looks for new games in all your folders.", run = { vm.rescanLibrary() }))
+    add(flip("arrivals", "Games from Download", "A .paradox file you download moves into your games by itself. If it lies anywhere else, Paradox asks you once.", s.takeArrivals) { vm.setTakeArrivals(it) })
+    add(ActionRow("rescan", "Search this device", "Finds .paradox files anywhere on it, and moves them into your games.", run = { vm.rescanLibrary() }))
     add(ActionRow("importgame", "Add a game file", "Takes a .paradox file, a disc or a zip into your ParadoxGames folder.", run = { vm.emit(LauncherEvent.ImportGame) }))
     if (storageGranted()) add(InfoRow("storage", "All-files access", "Allowed", "Paradox can read your ParadoxGames folder."))
     else add(ActionRow("storage", "All-files access", "Paradox needs this to read your ParadoxGames folder.", run = { vm.emit(LauncherEvent.GrantStorage) }, value = "Not allowed", verb = "Allow"))
@@ -159,7 +160,8 @@ private fun updateRows(st: ParadoxUiState, vm: ParadoxViewModel) = buildList {
             run -> "Press to pause. Your saves are not touched, and the old version stays playable until the new one is complete."
             waits -> "Another download goes first. This one follows by itself."
             why != null -> "Not updated. $why"
-            else -> "Only the changed parts download. Saves are backed up first and never touched."
+            else -> "Only the changed parts download. Saves are backed up first and never touched." +
+                (u.forGame(n.id)?.takeIf { it.installed != null && it.entry.asksMoreThan(it.installed) }?.let { if (it.part) " The game in your file is used for it." else " This version needs ${it.entry.asked}, once." } ?: "")
         }, run = { if (run) vm.pauseLoading() else vm.load(listOf(n.id)) },
             enabled = !waits && !u.installing, value = if (run) HomePages.percent(part ?: 0f) else if (waits) "Waiting" else if (ready) "Ready" else formatByteSize(n.bytes), part = part,
             verb = if (run) "Pause" else if (n.id in u.resumable) "Continue" else if (ready) "Install" else "Update",
@@ -292,7 +294,7 @@ fun addRows(vm: ParadoxViewModel): List<SettingRow> {
     return listOf(
         ActionRow("list", "From the games list", "The games made for this launcher. They load while you look around, and wait while you play.", run = { vm.shell.catalog() }, value = if (more > 0) "$more to add" else null, verb = "Show"),
         ActionRow("file", "From a file", "A .paradox file, your disc, or a zip with one of them. Paradox looks what it is, then asks you.", run = { vm.emit(LauncherEvent.ImportGame) }),
-        ActionRow("look", "Look in my folders", "Finds the games you copied there yourself.", run = { vm.rescanLibrary() }),
+        ActionRow("look", "Search this device", "Finds .paradox files anywhere on it. What you download comes in by itself.", run = { vm.rescanLibrary() }),
         ActionRow("folder", "Add folder", "Pick another folder with games in it.", run = { vm.emit(LauncherEvent.AddFolder) })
     )
 }

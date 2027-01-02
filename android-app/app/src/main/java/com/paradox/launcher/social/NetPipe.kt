@@ -2,7 +2,6 @@
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
 package com.paradox.launcher.social
 
-import java.io.Closeable
 import java.io.DataInputStream
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -35,7 +34,7 @@ data class NetAddress(val host: String, val port: Int, val mark: String) {
 }
 
 /** An encrypted connection to exactly one server. Messages have two bytes of length in front. */
-class NetPipe(private val to: NetAddress) : Closeable {
+class NetPipe(private val to: NetAddress) : PlayWay {
     private val plain = Socket()
     @Volatile private var safe: SSLSocket? = null
     private lateinit var from: DataInputStream
@@ -83,6 +82,7 @@ class NetPipe(private val to: NetAddress) : Closeable {
         write("seat $key")
         safe!!.soTimeout = SEAT_MS
         if (from.readUnsignedByte() != '!'.code) throw IOException("not a room")
+        runCatching { plain.trafficClass = AT_ONCE }
         safe!!.soTimeout = PLAY_QUIET_MS
         out = ByteArray(2 + MOST)
     }
@@ -100,10 +100,10 @@ class NetPipe(private val to: NetAddress) : Closeable {
 
     private lateinit var out: ByteArray
 
-    fun readInto(b: ByteArray): Int = from.readUnsignedShort().also { n -> if (n == 0) throw IOException("empty"); from.readFully(b, 0, n) }
+    override fun readInto(b: ByteArray): Int = from.readUnsignedShort().also { n -> if (n == 0) throw IOException("empty"); from.readFully(b, 0, n) }
 
     /** One thread only. */
-    fun write(b: ByteArray, n: Int) {
+    override fun write(b: ByteArray, n: Int) {
         out[0] = (n shr 8).toByte(); out[1] = n.toByte()
         b.copyInto(out, 2, 0, n)
         safe!!.outputStream.run { write(out, 0, n + 2); flush() }
@@ -115,6 +115,8 @@ class NetPipe(private val to: NetAddress) : Closeable {
     companion object {
         /** The longest message between two phones. */
         const val MOST = 65_535
+        /** Asks the router and Wi-Fi to pass these on before everything else, as for a phone call. */
+        const val AT_ONCE = 0xB8
         private const val CONNECT_MS = 10_000
         /** The network lets one wait for the other a little shorter than this. */
         private const val SEAT_MS = 60_000

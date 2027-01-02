@@ -65,8 +65,12 @@ int32_t paradox_pack_look(const char* path, const char* publisher_key, const cha
 /* Copies who made what a game is made of (`credits` of its description) into the folder `out`. `root_hex` is the root of a data
  * pack made on this side, or null for a pack the publisher signed. Returns the number of files or -1. */
 int32_t paradox_pack_credits(const char* path, const char* publisher_key, const char* root_hex, const char* out);
+/** Reads one of `parts` shares of a pack and compares it with what went in. 0 when nothing in it is missing or damaged. */
+int32_t paradox_pack_whole(const char* path, const char* publisher_key, uint32_t part, uint32_t parts);
 /** Compares data made of a player's own copy with the list in the signed pack. [root]: 65 bytes. 0 when it fits. */
 int32_t paradox_copy_check(const char* pack, const char* publisher_key, const char* data, char* root);
+/** What the player's file (their data, or a complete game) lacks for the signed pack, as JSON. The length of it, or -1. */
+ptrdiff_t paradox_copy_gap(const char* pack, const char* publisher_key, const char* theirs, char* buf, size_t cap);
 int32_t paradox_vfs_add_pinned_data(const ParadoxVfs* vfs, const char* path, const char* root_hex);
 
 /* Stacks a mod (a kind:"mod"/"glyphs" pack, or a loose folder) over the base pack, BELOW the

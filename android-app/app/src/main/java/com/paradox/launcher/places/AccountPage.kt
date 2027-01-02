@@ -2,21 +2,11 @@
 // Copyright 2026 Paradoxity and contributors. Games keep their own licence: NOTICE.md
 package com.paradox.launcher.places
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.paradox.launcher.account.AccountButton
 import com.paradox.launcher.account.AccountFlow
 import com.paradox.launcher.account.AccountStep
@@ -26,6 +16,7 @@ import com.paradox.launcher.parts.Act
 import com.paradox.launcher.parts.BigButton
 import com.paradox.launcher.parts.Hint
 import com.paradox.launcher.parts.Letter
+import com.paradox.launcher.parts.OverOrBeside
 import com.paradox.launcher.parts.Words
 import com.paradox.launcher.parts.foldable
 import com.paradox.launcher.skin.LocalSkin
@@ -65,17 +56,7 @@ class AccountPage(around: Around, private val flow: AccountFlow, private val why
 
     @Composable override fun RowScope.Sum() = Words("${st.step.ordinal + 1} of 3", ink = LocalSkin.current.skin.colours.dim, lines = 1)
 
-    @Composable
-    override fun BoxScope.Things() {
-        // Low screens don't have the height for both: there the buttons stand beside the words.
-        if (units.short) Row(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(48.dp)) {
-            Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) { Texts(TextAlign.Start) }
-            Column(Modifier.weight(1f)) { Buttons() }
-        } else Column(Modifier.align(Alignment.TopCenter).padding(top = if (units.narrow) 6.dp else 24.dp).widthIn(max = 760.dp), Arrangement.spacedBy(if (units.narrow) 12.dp else 16.dp), Alignment.CenterHorizontally) {
-            Texts(TextAlign.Center)
-            Column(Modifier.padding(top = 14.dp).width(minOf(560, units.wide - 128).dp)) { Buttons() }
-        }
-    }
+    @Composable override fun BoxScope.Things() = OverOrBeside({ Texts(it) }) { Buttons() }
 
     @Composable
     private fun Texts(align: TextAlign) {

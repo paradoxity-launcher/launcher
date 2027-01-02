@@ -11,7 +11,7 @@ data class Hailed(
     /** A friend by name, or a guest at this device by the seat (from 0). */
     val who: String = "", val seat: Int = -1,
     val title: String, val text: String = "",
-    /** They want to play. It can be pressed, and that only opens Friends. */
+    /** They want to play. It can be pressed, and that only opens the question. */
     val invite: Invite? = null,
     /** Somebody leaves. */
     val bye: Boolean = false,
@@ -20,7 +20,9 @@ data class Hailed(
     /** An achievement. [number]: its place in the game's list. [more]: so many came with it that get no pop-up of their own. */
     val goal: AchievementItem? = null, val number: Int = 0, val more: Int = 0,
     /** How long it stays, when that isn't the usual time. */
-    val ms: Long = 0
+    val ms: Long = 0,
+    /** Only true at this moment ("The game starts"). Nobody hears it later. */
+    val now: Boolean = false
 ) {
     val showMs: Long get() = when { stays -> Long.MAX_VALUE; ms > 0 -> ms; goal != null -> 4_200L; invite != null -> Hails.INVITE_MS; else -> 4_200L + (title.length + text.length) * 22 }
 
@@ -80,6 +82,12 @@ class Hails(/** The second line of an invite. */ private val under: (Invite) -> 
     fun stay(h: Hailed?) {
         standing = h?.copy(stays = true)
         if (free) _showing.value = standing
+    }
+
+    /** Nobody looks any more: a game is in front, or the screen is dark. What was only true at that moment isn't said later. */
+    fun away() {
+        line.removeAll { it.now }
+        if (_showing.value?.now == true) _showing.value = next()
     }
 
     /** Its time is over, or the player went to look. */

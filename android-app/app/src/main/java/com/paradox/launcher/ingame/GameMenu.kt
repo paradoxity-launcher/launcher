@@ -45,6 +45,7 @@ import com.paradox.launcher.shell.Said
 import com.paradox.launcher.skin.Look
 import com.paradox.launcher.social.FriendCards
 import com.paradox.launcher.social.GameRef
+import com.paradox.launcher.social.Hailed
 import com.paradox.launcher.social.Hails
 import com.paradox.launcher.social.Invite
 import com.paradox.launcher.social.MultiplayerController
@@ -142,7 +143,7 @@ class GameMenu(
     private val several: Boolean get() = game.multiplayer != null || players.seats > 1
 
     /** News over the game and over the menu. What the menu shows by itself isn't said again. */
-    val hails = Hails { i -> if (open) i.game.title else "Answer in the menu, under ${if (several) "Play together" else "Friends"}" }
+    val hails = Hails { i -> if (open) i.game.title else "Open the menu to answer" }
 
     // ---- Open and close ----------------------------------------------------------------------
 
@@ -159,15 +160,17 @@ class GameMenu(
     /** [friends]: the game itself has a button that leads to them. */
     fun open(friends: Boolean = false) {
         if (open) return
-        val new = social.invites.filter(met::add).isNotEmpty()
+        val new = social.invites.filter(met::add).maxByOrNull { it.atMs }
         hails.clear()
         open = true
         tick++
-        quick.begin(if (new) QuickDo.TOGETHER else QuickDo.RESUME)
+        quick.begin(if (new != null) QuickDo.TOGETHER else QuickDo.RESUME)
         layers.open(this)
         feel.ok()
         if (friends) places.go(mates(toFriends = true))
         host.opened()
+        // Whoever opens the menu after an invite wants to answer it. Back leads to the menu itself.
+        if (new != null) multiplayer.person(new.from)
     }
 
     fun close() = close(sound = true)
@@ -200,12 +203,27 @@ class GameMenu(
 
     private fun mates(toFriends: Boolean) = TogetherPage(around, seating.takeIf { several }, folk, toFriends)
 
-    /** Where an invite is answered. */
+    /** The invite that stands there is asked right away. Without one: the page of friends. */
     fun friends() {
+        hails.showing.value?.invite?.takeIf { multiplayer.knows(it.from) }?.let { i -> hails.done(); feel.ok(); return multiplayer.person(i.from) }
         val page = places.top as? TogetherPage
         if (page != null) return page.friends()
         feel.ok()
         places.go(mates(toFriends = true))
+    }
+
+    /** Whose yes was told here already. */
+    private val expected = HashSet<Invite>()
+
+    /** Somebody said yes to an invite. The running game goes on, whatever it is. */
+    private fun expects(all: List<Invite>) {
+        all.filter(expected::add).forEach { i ->
+            hails.say(when {
+                i.game.id != game.id -> Hailed(i.from, title = "@${i.from} said yes", text = "${i.game.title} starts when you leave this game")
+                players.away(1) == null && players.plays(1) != null -> Hailed(i.from, title = "@${i.from} said yes", text = "The second seat has to be free for them")
+                else -> Hailed(i.from, title = "@${i.from} is coming", text = "They join by themselves", now = true)
+            })
+        }
     }
 
     /** Something the pages show changed outside the menu. */
@@ -300,9 +318,9 @@ class GameMenu(
     override fun type(request: TextRequest, result: (String?) -> Unit) = host.type(request, result)
     override fun start(game: GameRef, with: String) = host.next(game.id, with)
     override fun behind(game: String): Behind? = if (game in host.behind) Behind(game, start.games.firstOrNull { it.id == game }?.title ?: ref.title) else null
-    override fun missing(p: Person): String? = super.missing(p) ?: when {
+    override fun missing(p: Person, game: GameRef?): String? = super.missing(p, game) ?: when {
         p.name.equals(host.with, ignoreCase = true) -> "You play together already."
-        p.game?.id == game.id && p.build.isNotEmpty() && p.build != NetNames.buildCode(game.build) -> "Not the same version. Update the game on both devices."
+        p.game?.id == this.game.id && game?.id == this.game.id && p.build.isNotEmpty() && p.build != NetNames.buildCode(this.game.build) -> "Not the same version. Update the game on both devices."
         else -> null
     }
     override fun say(text: String) = host.say(Said(text))
@@ -367,7 +385,7 @@ class GameMenu(
             network.state.collect { s ->
                 social = s
                 // What waits there isn't known as long as the network is closed.
-                if (s.open) { if (known) hails.update(s.invites) else { known = true; hails.knows(s.invites) } }
+                if (s.open) { if (known) hails.update(s.invites) else { known = true; hails.knows(s.invites) }; expects(s.coming) }
             }
         }
     }

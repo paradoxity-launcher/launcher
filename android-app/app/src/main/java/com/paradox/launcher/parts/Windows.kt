@@ -99,6 +99,23 @@ fun BoxScope.QuestionWindow(title: String, text: String, foot: String? = null, /
         if (foot != null) Words(foot, Modifier.padding(top = 14.dp).heightIn(min = 30.dp), ink = LocalSkin.current.skin.colours.dim, align = TextAlign.Center)
     }
 
+/** Something went wrong: what the player needs to know, what exactly it was (quieter, in the launcher's own letters, for whoever helps), and beside it what can be done. All of it on one photo. */
+@Composable
+fun BoxScope.ProblemWindow(title: String, text: String, exact: List<String>, foot: String, answers: @Composable ColumnScope.() -> Unit) =
+    Panel(PanelKind.QUESTION, Modifier.align(Alignment.Center).width(minOf(1120, LocalUnits.current.wide - 64).dp).pointerInput(Unit) { detectTapGestures { } }, 40, 32, across = Alignment.CenterHorizontally) {
+        Words(title, letter = Letter.QUESTION, align = TextAlign.Center)
+        Row(Modifier.fillMaxWidth().padding(top = 18.dp), Arrangement.spacedBy(28.dp)) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(10.dp)) {
+                Words(text)
+                Column(Modifier.padding(top = 4.dp), Arrangement.spacedBy(3.dp)) { exact.forEachIndexed { i, l -> Words(l, ink = LocalSkin.current.skin.colours.dim, lines = if (i == 0) 4 else 2, house = true) } }
+            }
+            Column(Modifier.width(if (LocalUnits.current.narrow) 330.dp else 408.dp)) {
+                answers()
+                Words(foot, Modifier.padding(top = 12.dp).heightIn(min = 48.dp), ink = LocalSkin.current.skin.colours.dim)
+            }
+        }
+    }
+
 /** A list that may be longer than its room. A frame around the chosen line may stick out a little, and is not cut there. [under]: also at the lower end. */
 @Composable
 fun Rolling(modifier: Modifier = Modifier, state: ScrollState = rememberScrollState(), under: Boolean = true, content: @Composable () -> Unit) =

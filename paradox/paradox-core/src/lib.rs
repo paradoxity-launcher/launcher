@@ -11,6 +11,8 @@ pub mod ffi;
 pub mod format;
 pub mod needs;
 pub mod packer;
+#[cfg(feature = "disc")]
+pub mod part;
 pub mod trust;
 pub mod vfs;
 

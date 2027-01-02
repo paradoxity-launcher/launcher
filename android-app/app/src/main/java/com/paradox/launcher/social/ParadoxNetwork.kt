@@ -36,8 +36,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
-/** A room for two, from [ParadoxNetwork.room]. [key] opens this phone's side of it at [at]. */
-data class NetRoom(val with: String, val host: Boolean, val key: String, val at: NetAddress)
+/** A room for two, from [ParadoxNetwork.room]. [key] opens this phone's side of it at [at]. [near]: both are in one home, and this is their common secret for a way of their own. */
+data class NetRoom(val with: String, val host: Boolean, val key: String, val at: NetAddress, val near: String = "") {
+    /** Keys never get into a log. */
+    override fun toString() = "NetRoom($with, host=$host, near=${near.isNotEmpty()})"
+}
 
 /** Who goes online. */
 data class NetPlayer(val id: ParadoxId, val face: String, val hidden: Boolean)
@@ -91,10 +94,17 @@ class ParadoxNetwork(
     private val eyes = MutableStateFlow(0)
     /** The network told us about our seat since the last connection. */
     @Volatile private var seated = false
+    /** The language of the server on the other end. */
+    @Volatile private var knows = 0
+    private val _waits = MutableStateFlow(false)
+    /** This player said yes to an invite, and the friend's game isn't there yet. The seat is asked for as soon as it is. */
+    val waits: StateFlow<Boolean> = _waits
 
     private val _room = MutableStateFlow<NetRoom?>(null)
     /** Who sits in the same game on another device. Kept while the connection is only broken. */
     val room: StateFlow<NetRoom?> = _room
+    /** Where the other one's device can be reached inside this home. */
+    @Volatile var theirs: List<String> = emptyList(); private set
     private val _refused = MutableStateFlow("")
     /** Why there is no seat beside the friend, in a sentence. Blank while it may still work. */
     val refused: StateFlow<String> = _refused
@@ -137,6 +147,8 @@ class ParadoxNetwork(
     fun visit(name: String) {
         visiting = name
         seated = false
+        _waits.value = false
+        _refused.value = ""
         scope.launch { sit() }
     }
 
@@ -150,17 +162,42 @@ class ParadoxNetwork(
         when (re) {
             "ok", "" -> Unit
             "too_fast" -> { delay(4_000); sit() }
-            else -> if (visiting == who) _refused.value = sentence(re, who)
+            "not_playing" -> if (visiting == who) { if (awaited(who)) _waits.value = true else _refused.value = sentence(re, who) }
+            else -> if (visiting == who) { _waits.value = false; _refused.value = sentence(re, who) }
         }
     }
+
+    /** The player took an invite of theirs. What the network knows about that comes with the first page of a connection. */
+    private suspend fun awaited(who: String) = knows >= KNOWS_COME && withTimeoutOrNull(FIRST_PAGE_MS) { _state.first { it.open && it.goesTo(who) } } != null
+
+    /** Something changed while the friend's game was still on its way: it is there now, or nobody comes any more. */
+    private fun seatAgain() {
+        val who = visiting
+        if (!_waits.value || who.isEmpty() || seated) return
+        val s = _state.value
+        val there = s.person(who)?.let { it.being == Being.PLAYING && it.places > 1 && NetNames.gameCode(it.game?.id.orEmpty()) == playing.game } == true
+        if (there) scope.launch { sit() }
+        else if (!s.goesTo(who)) scope.launch {
+            // The seat itself ends the invite too, and its news may still be on the way.
+            delay(SETTLE_MS)
+            if (_waits.value && !seated && visiting == who && !_state.value.goesTo(who)) { _waits.value = false; _refused.value = "@$who did not start the game." }
+        }
+    }
+
+    /** Tells the other one in the room where this device is inside their common home. */
+    fun near(at: List<String>) { scope.launch { ask("near", "at" to JSONArray(at)) } }
 
     /** Leaves the room, or sends the other one out of it. */
     fun stand() { scope.launch { leaveRoom() } }
 
     suspend fun leaveRoom() {
+        val who = visiting
+        val yes = _waits.value
         visiting = ""
         _room.value = null
-        ask("stand")
+        _waits.value = false
+        // Whoever said yes and leaves before the other one was there says so.
+        if (yes) ask("not_now", "who" to who) else ask("stand")
     }
 
     fun achievements(count: Int, newest: String) {
@@ -216,6 +253,7 @@ class ParadoxNetwork(
             val hello = JSONObject(p.read())
             // A server that is behind is just about to renew itself: later.
             check(hello.getString("t") == "hello" && hello.getInt("v") >= LEAST)
+            knows = hello.getInt("v")
             val nonce = hello.getString("nonce")
             val e = Base64.getEncoder()
             p.write(JSONObject().put("t", "enter").put("n", 1).put("name", g.me.id.name).put("key", g.me.id.publicKey)
@@ -256,15 +294,21 @@ class ParadoxNetwork(
     private fun heard(o: JSONObject) {
         when (o.getString("t")) {
             "re" -> waiting.remove(o.getInt("n"))?.complete(o)
-            "all" -> _state.update { read(o, it, names(), now()) }
+            "all" -> { _state.update { read(o, it, names(), now()).copy(takes = knows >= KNOWS_COME) }; seatAgain() }
             "room" -> {
                 val with = o.getString("with").takeIf(::nameOk) ?: return
-                val key = o.getString("key").takeIf { k -> k.length == 48 && k.all { it in '0'..'9' || it in 'a'..'f' } } ?: return
+                val key = o.getString("key").takeIf(::keyOk) ?: return
                 val host = o.getBoolean("host")
                 // Left over from a visit that ended without a goodbye: this is somebody's own game now.
                 if (!host && !with.equals(visiting, ignoreCase = true)) stand()
-                else goal.value?.let { seated = true; _room.value = NetRoom(with, host, key, it.to) }
+                else goal.value?.let {
+                    seated = true; _waits.value = false
+                    val r = NetRoom(with, host, key, it.to, o.optString("near").takeIf(::keyOk).orEmpty())
+                    if (r.near != _room.value?.near) theirs = emptyList()
+                    _room.value = r
+                }
             }
+            "near" -> theirs = o.optJSONArray("at").let { a -> List((a?.length() ?: 0).coerceAtMost(8)) { a!!.optString(it) } }.filter { it.length <= 64 }
             "alone" -> if (o.getString("with").equals(_room.value?.with, ignoreCase = true)) _room.value = null
             "said" -> {
                 val from = o.getString("from").takeIf(::nameOk) ?: return
@@ -309,7 +353,7 @@ class ParadoxNetwork(
     /** The player's own saves. A connection of its own, so that a big one never holds up an invite. Null: not now. */
     suspend fun shelf(): CloudShelf? = withContext(Dispatchers.IO) {
         val to = goal.value?.to ?: return@withContext null
-        val ticket = answer("locker")?.takeIf { it.optString("re") == "ok" }?.optString("code")?.takeIf { k -> k.length == 48 && k.all { it in '0'..'9' || it in 'a'..'f' } } ?: return@withContext null
+        val ticket = answer("locker")?.takeIf { it.optString("re") == "ok" }?.optString("code")?.takeIf(::keyOk) ?: return@withContext null
         val p = pipe(to)
         runCatching { p.open(); p.locker(ticket); NetShelf(p) }.onFailure { p.close() }.getOrNull()
     }
@@ -322,14 +366,25 @@ class ParadoxNetwork(
     override suspend fun add(name: String) = tell(name, "Request sent to @$name.", "add")
     override suspend fun accept(name: String) = tell(name, "@$name is your friend now.", "accept")
     override suspend fun decline(name: String) = tell(name, "Declined. @$name is not told.", "decline")
-    override suspend fun invite(name: String, game: GameRef) = tell(name, "@$name got your invite to ${game.title}.", "invite", "game" to NetNames.gameCode(game.id))
+    override suspend fun invite(name: String, game: GameRef): String {
+        val code = NetNames.gameCode(game.id)
+        val self = _state.value.takes && playing.game != code
+        return tell(name, if (self) "@$name got your invite. ${game.title} starts by itself when they say yes." else "@$name got your invite to ${game.title}.", "invite", "game" to code)
+    }
     override suspend fun notNow(name: String) = tell(name, "", "not_now")
     override suspend fun message(name: String, what: ReadyMessage) = tell(name, "Sent to @$name: ${what.text}", "message", "what" to what.ordinal)
     override suspend fun report(name: String, why: ReportReason) = tell(name, "Reported and blocked.", "report", "why" to why.ordinal)
     override suspend fun block(name: String) = tell(name, "@$name can't reach you any more.", "block")
     override suspend fun unblock(name: String) = tell(name, "@$name is no longer blocked.", "unblock")
     override suspend fun unfriend(name: String) = tell(name, "@$name is no longer your friend.", "unfriend")
+    override suspend fun takeBack(name: String) = tell(name, "Your invite to @$name is taken back.", "not_now")
     override suspend fun join(name: String): String? = tell(name, "", "join").ifEmpty { null }
+    override suspend fun come(name: String): String? = when (val re = ask("come", "who" to name)) {
+        // The page that says so is on its way. Whoever goes on with it now should know already.
+        "ok" -> null.also { _state.update { s -> s.copy(invites = s.invites.filterNot { it.from == name }, going = s.going + name) } }
+        "not_playing" -> "That invite is over. Invite @$name yourself."
+        else -> sentence(re, name)
+    }
     override suspend fun forget(): Boolean = ask("forget") == "ok"
 
     // ---- Work ----------------------------------------------------------------------------------
@@ -351,7 +406,11 @@ class ParadoxNetwork(
         private const val FREE_MS = 6_000L
         /** Servers that speak this can say whether a name is free. */
         private const val KNOWS_FREE = 3
-        const val SPEAKS = 3
+        /** Servers that speak this let a friend say yes before the game runs. */
+        private const val KNOWS_COME = 4
+        private const val FIRST_PAGE_MS = 2_500L
+        private const val SETTLE_MS = 2_500L
+        const val SPEAKS = 4
         const val LEAST = 2
         private const val INVITE_SECONDS = 900
 
@@ -371,6 +430,8 @@ class ParadoxNetwork(
 
         /** Nothing from outside gets onto the screen unless it looks like a name. */
         private fun nameOk(s: String) = s.length in 3..16 && s.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' }
+
+        private fun keyOk(k: String) = k.length == 48 && k.all { it in '0'..'9' || it in 'a'..'f' }
 
         private fun JSONArray?.each(): List<JSONObject> = List((this?.length() ?: 0).coerceAtMost(300)) { this!!.optJSONObject(it) }.filterNotNull()
         private fun JSONArray?.texts(): List<String> = List((this?.length() ?: 0).coerceAtMost(300)) { this!!.optString(it) }.filter(::nameOk)
@@ -400,19 +461,24 @@ class ParadoxNetwork(
             )
         }
 
+        private fun call(i: JSONObject, before: List<Invite>, names: NetNames, now: Long): Invite? {
+            val from = i.optString("from").takeIf(::nameOk) ?: return null
+            // Not for a game this phone doesn't have: there would be nothing to start.
+            val game = names.mine(i.optString("game")) ?: return null
+            val at = now - (INVITE_SECONDS - i.optInt("left").coerceIn(0, INVITE_SECONDS)) * 1000L
+            // The same one keeps its time, or it would pop up again with every page.
+            return before.firstOrNull { it.from == from && it.game == game && kotlin.math.abs(it.atMs - at) < 5_000 } ?: Invite(from, game, at)
+        }
+
         /** The page the network sends whenever something changed. */
         fun read(o: JSONObject, before: Social, names: NetNames, now: Long): Social = Social(
             open = true,
             friends = o.optJSONArray("friends").each().mapNotNull { person(it, names) }.sortedBy { it.name.lowercase() },
             requests = o.optJSONArray("requests").each().mapNotNull { person(it, names) },
-            invites = o.optJSONArray("invites").each().mapNotNull { i ->
-                val from = i.optString("from").takeIf(::nameOk) ?: return@mapNotNull null
-                // Not for a game this phone doesn't have: there would be nothing to start.
-                val game = names.mine(i.optString("game")) ?: return@mapNotNull null
-                val at = now - (INVITE_SECONDS - i.optInt("left").coerceIn(0, INVITE_SECONDS)) * 1000L
-                // The same one keeps its time, or it would pop up again with every page.
-                before.invites.firstOrNull { it.from == from && it.game == game && kotlin.math.abs(it.atMs - at) < 5_000 } ?: Invite(from, game, at)
-            },
+            // One the player said yes to is no question any more.
+            invites = o.optJSONArray("invites").each().filterNot { it.optBoolean("taken") }.mapNotNull { call(it, before.invites, names, now) },
+            going = o.optJSONArray("invites").each().filter { it.optBoolean("taken") }.map { it.optString("from") }.filter(::nameOk).toSet(),
+            coming = o.optJSONArray("coming").each().mapNotNull { call(it, before.coming, names, now) },
             invited = o.optJSONArray("invited").texts().toSet(),
             blocked = o.optJSONArray("blocked").texts()
         )

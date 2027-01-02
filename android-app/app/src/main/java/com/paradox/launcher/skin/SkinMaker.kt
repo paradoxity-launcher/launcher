@@ -80,7 +80,7 @@ class SkinMaker(context: Context) {
     /** [root]: what the player's data was when this device built it. [into]: an empty folder. */
     suspend fun make(game: GameEntry, root: String, into: File): Made {
         val with = Bundle()
-        for ((name, value) in listOf("id" to game.id, "pack" to game.archivePath.orEmpty(), "data" to game.dataPackPath.orEmpty(), "root" to root,
+        for ((name, value) in listOf("id" to game.id, "pack" to game.archivePath.orEmpty(), "data" to game.ownData.orEmpty(), "root" to root,
             "library" to game.entryLib, "symbol" to game.entrySymbol, "into" to into.path)) with.putString(name, value)
         return when (val a = own.ask(with, PATIENCE_MS)) {
             is OneShot.Answer.Said -> a.what.getString("why").orEmpty().let { if (it.isEmpty()) Made.Done else Made.No(it) }

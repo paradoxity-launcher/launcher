@@ -7,6 +7,7 @@ import com.paradox.launcher.DiscBuild
 import com.paradox.launcher.ParadoxUiState
 import com.paradox.launcher.library.OwnArt
 import com.paradox.launcher.library.Shelf
+import com.paradox.launcher.model.Broken
 import com.paradox.launcher.model.GameEntry
 import com.paradox.launcher.model.formatByteSize
 import com.paradox.launcher.saves.CloudMark
@@ -169,10 +170,10 @@ object HomePages {
             disc != null -> disc(disc)
             // A changed copy is never started. When the games list has it, the original is one press away.
             g.refusal.isNotBlank() && !g.remote -> {
-                val why = HomeLine("It can't be started.", g.refusal.trimEnd('.').replaceFirstChar { it.uppercase() } + ".")
+                val why = HomeLine("It can't be started.", g.refusal.trimEnd('.').replaceFirstChar { it.uppercase() } + "." + if (again?.part == true) " The original uses the game in this file." else "")
                 when {
                     u.running == g.id -> running(u.progress)
-                    again != null -> HomeButton(HomeDo.DOWNLOAD, "Get the original", size(again.downloadBytes)) to (trouble?.let { HomeLine("Not finished.", it) } ?: why)
+                    again != null -> HomeButton(HomeDo.DOWNLOAD, if (g.broken == Broken.GAME && again.part != true) "Get it again" else "Get the original", size(again.downloadBytes)) to (trouble?.let { HomeLine("Not finished.", it) } ?: why)
                     else -> HomeButton(HomeDo.NOTHING, "Can't be played") to why
                 }
             }
@@ -184,8 +185,11 @@ object HomePages {
                 HomeButton(HomeDo.DOWNLOAD, if (kept) "Resume download" else "Download", if (kept) "" else size(g.packedBytes)) to
                     if (trouble != null) HomeLine("Not finished.", trouble) else if (kept) HomeLine("Paused.", "It goes on where it stopped.") else HomeLine("Not installed.", g.alsoNeeds)
             }
-            g.needsDisc -> HomeButton(HomeDo.DISC, "Add disc") to HomeLine("Almost ready.", "It needs your own disc image once: .iso, .rvz or .wbfs.")
-            g.needsCopy -> HomeButton(HomeDo.DISC, "Add your copy") to (if (g.id in st.copyTroubles) HomeLine("Your copy doesn't fit.", "Press the button to see why.") else HomeLine("Almost ready.", "It is made of your own ${g.copyName}."))
+            g.needsDisc -> HomeButton(HomeDo.DISC, "Add disc") to if (g.broken == Broken.DATA) HomeLine("Its data is damaged.", "It is made from your disc image once more.")
+                else if (g.discUnsure) HomeLine("Its data isn't from this device.", "Add your disc image here, too.")
+                else HomeLine("Almost ready.", "It needs your own disc image once: .iso, .rvz or .wbfs.")
+            g.needsCopy && g.id in st.copyWaits -> HomeButton(HomeDo.DISC, "Try again") to HomeLine("New parts of it are still missing.", st.copyWaits[g.id].orEmpty())
+            g.needsCopy -> HomeButton(HomeDo.DISC, "Add your copy") to (if (g.broken == Broken.DATA) HomeLine("Your copy is damaged.", "Copy it onto this device again.") else if (g.id in st.copyTroubles) HomeLine("Your copy doesn't fit.", "Press the button to see why.") else HomeLine("Almost ready.", "It is made of your own ${g.copyName}."))
             else -> null
         }
     }
@@ -201,10 +205,10 @@ object HomePages {
         return HomeButton(HomeDo.PAUSE, "Pause", if (part > 0f) percent(part) else "", part) to HomeLine("${phase.label}.", if (phase == UpdatePhase.DOWNLOADING && p != null) loaded(p) else "")
     }
 
-    /** 174 MB of 412 MB, 8 MB/s, 30 s. A speed is only shown when it is known. */
+    /** 174 MB of 412 MB, 8 MB/s, 30 s. A speed is only shown when it is known, and U+2060 keeps its unit on one line. */
     fun loaded(p: UpdateProgress): String = listOfNotNull(
         "${size(p.done)} of ${size(p.total)}",
-        if (p.bytesPerSecond > 0) "${size(p.bytesPerSecond)}/s" else null,
+        if (p.bytesPerSecond > 0) "${size(p.bytesPerSecond)}/\u2060s" else null,
         if (p.bytesPerSecond > 0 && p.total > p.done) left((p.total - p.done) / p.bytesPerSecond + 1) else null
     ).joinToString(", ")
 

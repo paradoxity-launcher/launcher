@@ -54,6 +54,9 @@ object UpdateNews {
         return if (at > 0) all.take(at) else listOf(all.first())
     }
 
+    /** [build] is or was in the games list. */
+    fun knows(e: CatalogEntry, build: String): Boolean = build.isNotBlank() && releases(e).any { it.build == build.take(16) }
+
     /** The games list knows [installed], and something newer came after it. */
     fun isOlder(e: CatalogEntry, installed: String): Boolean = installed.isNotBlank() && releases(e).indexOfFirst { it.build == installed.take(16) } > 0
 
@@ -62,7 +65,10 @@ object UpdateNews {
      * build, and its number is higher. A build that the list knows is never ahead, so a version that was taken back is replaced like any other.
      */
     fun isAhead(e: CatalogEntry, build: String, version: String): Boolean =
-        build.isNotBlank() && releases(e).none { it.build == build.take(16) } && higher(version, e.version)
+        build.isNotBlank() && !knows(e, build) && higher(version, e.version)
+
+    /** The list doesn't know [build], but its [version] is lower than the newest. */
+    fun isBehind(e: CatalogEntry, build: String, version: String): Boolean = version.isNotBlank() && !knows(e, build) && higher(e.version, version)
 
     /** "1.10" is higher than "1.9", and "1.37.0-android.18" than "1.37.0-android.17". */
     private fun higher(one: String, other: String): Boolean {

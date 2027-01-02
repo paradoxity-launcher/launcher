@@ -22,38 +22,57 @@ interface PlayPort {
 }
 
 /**
- * Carries a game's messages between two phones, through the network's room for two. It only moves
- * bytes: what they mean is between the two games (paradox_together.h). When the connection breaks
+ * Carries a game's messages between two phones, through the network's room for two, or straight from one to the other when both are in one home ([near]).
+ * It only moves bytes: what they mean is between the two games (paradox_together.h). When the connection breaks
  * it makes the next one, for as long as the room is there.
  */
-class PlayLink(private val room: NetRoom, private val port: PlayPort, private val pipe: (NetAddress) -> NetPipe = ::NetPipe, private val hurry: () -> Unit = {}) : Closeable {
+class PlayLink(private val room: NetRoom, private val port: PlayPort, private val near: NearWay? = null, private val pipe: (NetAddress) -> NetPipe = ::NetPipe, private val hurry: () -> Unit = {}) : Closeable {
     @Volatile private var on = true
-    @Volatile private var line: NetPipe? = null
+    @Volatile private var line: PlayWay? = null
+    /** The messages take the short way now. */
+    @Volatile var short = false; private set
 
-    init { thread(name = "PlayLink", isDaemon = true, block = ::run) }
+    init {
+        // It opened while the messages already go the long way, or wait there: both sides change over.
+        near?.opened = { line?.close() }
+        thread(name = "PlayLink", isDaemon = true, block = ::run)
+    }
 
     private fun run() {
         hurry()
         var fails = 0
         while (on) {
             if (!port.listens()) { Thread.sleep(50); continue }
-            val p = pipe(room.at)
-            line = p
             var together = false
-            if (on) runCatching {
-                p.open()
-                p.seat(room.key)
+            // Usually it is there before the long way is even open. A game that has begun on one has to begin again on the other, so it gets a moment.
+            val quick = near?.take(if (fails == 0) NEAR_MS else 0)
+            if (quick != null) {
+                line = quick
+                short = true
                 together = true
-                carry(p)
+                if (on) runCatching { carry(quick) }
+                short = false
+                quick.close()
+                near.broke()
+            } else {
+                val p = pipe(room.at)
+                line = p
+                if (on && near?.waits != true) runCatching {
+                    p.open()
+                    p.seat(room.key)
+                    together = true
+                    carry(p)
+                }
+                p.close()
+                if (near?.waits == true) together = true
             }
-            p.close()
             // At once after a break: every second counts then. Slower while nothing works.
             fails = if (together) 0 else (fails + 1).coerceAtMost(5)
-            if (on) Thread.sleep(200L shl fails)
+            if (on && near?.waits != true) Thread.sleep(200L shl fails)
         }
     }
 
-    private fun carry(p: NetPipe) {
+    private fun carry(p: PlayWay) {
         val link = numbers.incrementAndGet().also(port::link)
         val over = AtomicBoolean()
         val sender = thread(name = "PlaySend", isDaemon = true) {
@@ -73,7 +92,10 @@ class PlayLink(private val room: NetRoom, private val port: PlayPort, private va
         }
     }
 
-    override fun close() { on = false; line?.close() }
+    override fun close() { on = false; near?.close(); line?.close() }
 
-    private companion object { val numbers = AtomicInteger() }
+    private companion object {
+        val numbers = AtomicInteger()
+        const val NEAR_MS = 900L
+    }
 }

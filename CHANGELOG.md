@@ -2,6 +2,24 @@
 
 The newest version is on top. What changed in a game stands in [its own project](https://github.com/paradoxity-games).
 
+## 0.3.3
+
+- The touch buttons of a game always keep their pictures. Android clears the caches of all apps when a device is nearly full, and the launcher kept a copy of the pictures there: a game that started after that had bare buttons. Now a game reads them straight out of its pack.
+- The covers, backgrounds and logos of your games stay, too, and those of older versions no longer pile up.
+- An invite has two answers now: Accept and Not now. You can accept while your friend is still in the launcher. Their game starts by itself, yours starts too, and you find each other.
+- Whoever invited hears a "Not now", and can take an invite back.
+- An invite no longer disappears when the one who sent it looks into another app for a moment.
+- Two devices in one home talk straight to each other while you play together, so your buttons answer much faster. Nothing to set up. Everything is encrypted, and where it doesn't work the game goes over ParadoxNet as before.
+- Wi-Fi stays awake while you play together.
+- A `.paradox` file you download comes into your games by itself. Nothing to open, nothing to pick: Paradox looks into Download and the folders of your chat apps, checks that the file is complete, and moves it into `ParadoxGames`. If it lies in any other folder, it asks you once. "Search this device" finds everything at once. Under Settings you can turn it off.
+- The file with your own copy of a game may lie in Download, too. Paradox finds it as soon as its game is there.
+- A damaged or half loaded file is noticed before it gets into your games.
+- When a game closes by itself, while it loads or while you play, Paradox says why: out of memory, crashed, stopped answering, or closed by Android. One press makes a report you can share. Closing a loading game yourself no longer counts as a problem.
+- When a game didn't start, Paradox also reads its files to the end. If one is damaged, the game's page asks for that one again, and a new one in Download takes its place by itself.
+- When a game's data was brought over from another device, its page says so and asks for your disc image. It no longer offers "Play" and then refuses.
+- "Save your ID file" fits on every screen: on small ones its words and its buttons stand beside each other.
+- A note that was only true at that moment ("Their game starts") no longer shows up again when you come back from the game.
+
 ## 0.3.2
 
 - A game can make the look of its page out of your own disc or your own copy, right on your device: its pictures, its buttons, its letters, its sounds, its music. It happens by itself, as soon as you added it and after an update.

@@ -7,10 +7,15 @@ import com.paradox.launcher.model.GameEntry
 /** One game the feed offers: an update of an installed game, or a game not installed yet. */
 data class GameUpdate(
     val entry: CatalogEntry,
-    /** The installed game, or null for a new download. */
+    /** The installed game. Null: a new download. */
     val installed: GameEntry?,
     /** Bytes this player downloads (only the changed pieces when the feed knows their build). */
-    val downloadBytes: Long
+    val downloadBytes: Long,
+    /**
+     * [installed] is one file with everything in it, and ours asks for the player's own disc or copy. So the download doesn't take the place of that
+     * file: the game itself is taken out of it and joins the new version, and nobody has to bring anything.
+     */
+    val part: Boolean = false
 )
 
 /** Not the newest version. */
@@ -66,7 +71,9 @@ data class UpdatesState(
                 // A refused pack is offered again even when it claims to be the current build.
                 // An update never leads back to an older version ("1.2 to 1.1", seen on 2026-12-31).
                 if (installed != null && installed.refusal.isBlank() && installed.build.isNotBlank() && (installed.build == e.build || UpdateNews.isAhead(e, installed.build, installed.version))) null
-                else GameUpdate(e, installed, e.downloadFrom(installed?.build?.takeIf { it.isNotBlank() }))
+                // A build that the list knows is one of ours and gets its updates in its place, whatever it says about itself.
+                else if (installed != null && installed.whole && e.asks && !UpdateNews.knows(e, installed.build)) GameUpdate(e, installed, e.downloadFrom(null), part = true)
+                else GameUpdate(e, installed, e.downloadFrom(installed?.build?.takeIf { it.isNotBlank() }) + e.fromMakers(installed))
             }
 
     }

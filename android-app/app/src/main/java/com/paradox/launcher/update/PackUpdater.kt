@@ -57,7 +57,9 @@ class PackUpdater(
         installedBuild: String?,
         target: File,
         onProgress: (UpdateProgress) -> Unit,
-        cancelled: () -> Boolean
+        cancelled: () -> Boolean,
+        /** The new file is complete and right. What it needs beside itself is brought now, while the old one is still in its place. Throws: it stays there. */
+        ready: (File) -> Unit = {}
     ): UpdateResult {
         val t0 = System.currentTimeMillis()
         val bases = client.bases(catalog, entry)
@@ -199,6 +201,10 @@ class PackUpdater(
             partial.delete()
             throw FeedException("Downloaded file failed integrity check; please retry the update")
         }
+
+        // Should that not work, the next try begins here and loads nothing again.
+        saveState(stateFile, entry, partial, done)
+        ready(partial)
 
         // 3. Swap: one rename replaces the old pack (same folder, same file system).
         if (!partial.renameTo(target)) {

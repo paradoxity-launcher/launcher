@@ -46,7 +46,7 @@ object FriendCards {
                 2 -> FriendCard.Someone(p, "You play together", "You play together")
                 3 -> FriendCard.Someone(p, places(p.free), plays, places(p.free), joins = true)
                 4 -> FriendCard.Someone(p, "Playing", plays)
-                5 -> FriendCard.Someone(p, "Online", "Online")
+                5 -> s.isComing(p.name)?.let { FriendCard.Someone(p, "Is coming", "On the way to ${it.game.title}") } ?: FriendCard.Someone(p, "Online", "Online")
                 else -> FriendCard.Someone(p, "Offline", "Offline", if (p.seen.isBlank()) "" else "Last seen ${p.seen}")
             }
         }

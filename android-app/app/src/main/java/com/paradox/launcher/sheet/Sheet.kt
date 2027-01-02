@@ -61,7 +61,9 @@ class Sheet(
     /** It stands in the middle, and its rows are buttons. The safe answer comes first. */
     val question: Boolean = false,
     /** What a question tells before it asks: how long, what was earned. */
-    val lines: List<SheetLine> = emptyList()
+    val lines: List<SheetLine> = emptyList(),
+    /** What exactly went wrong, for whoever helps (README rule 27). It stands small beside the answers of a question. */
+    val exact: List<String> = emptyList()
 )
 
 /** One line of a question. [dim]: less important than the others. */

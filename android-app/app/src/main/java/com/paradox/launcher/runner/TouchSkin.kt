@@ -61,11 +61,13 @@ internal class TouchSkin(
     }
 
     companion object {
-        fun load(path: String, json: String): TouchSkin? {
-            if (path.isBlank() || json.isBlank()) return null
+        /** [sheet]: the pictures as they lie in the pack. Never a copy: Android may have cleared it away, and the buttons would be bare. */
+        fun load(json: String, sheet: () -> ByteArray?): TouchSkin? {
+            if (json.isBlank()) return null
             return runCatching {
                 val o = JSONObject(json)
-                val bitmap = BitmapFactory.decodeFile(path) ?: return null
+                val bytes = sheet() ?: error("the pack has none")
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("no picture")
                 val pics = o.getJSONObject("pictures")
                 val map = pics.keys().asSequence().mapNotNull { k ->
                     val a = pics.optJSONArray(k) ?: return@mapNotNull null

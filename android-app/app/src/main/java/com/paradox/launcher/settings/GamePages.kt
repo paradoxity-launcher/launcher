@@ -109,7 +109,7 @@ private fun discRows(game: GameEntry, st: ParadoxUiState, vm: ParadoxViewModel):
     val copy = game.requiresCopy.isNotBlank()
     val job = st.discBuild?.takeIf { it.gameId == game.id }
     if (job != null) add(ActionRow("disc:shrink", "Stop making it smaller", "Stopping changes nothing.", run = { vm.cancelDiscBuild() }, value = "${(job.fraction * 100).toInt()}\u00a0%", part = job.fraction, verb = "Stop"))
-    else if (game.dataPackOld && !copy) add(ActionRow("disc:shrink", "Make the disc data smaller", "Packs it a newer way. Same quality, no disc needed. Takes about a minute.", run = { vm.shrinkDisc(game.id) }))
+    else if (game.dataPackOld && !copy && !game.needsDisc) add(ActionRow("disc:shrink", "Make the disc data smaller", "Packs it a newer way. Same quality, no disc needed. Takes about a minute.", run = { vm.shrinkDisc(game.id) }))
     add(ActionRow("disc:remove", if (copy) "Remove your copy" else "Remove disc data", "Frees ${formatByteSize(File(path).length())}. Saves stay. To play again you need ${if (copy) "the file from your PC" else "your disc file"}.",
         run = { vm.removeDiscNow(game.id) }, enabled = job == null, sure = "Press again to remove"))
 }

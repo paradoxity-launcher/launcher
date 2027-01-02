@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The player, their account and their friends, as the launcher knows them. Their pages are in places/PeoplePages. */
 class LauncherPeople(private val vm: ParadoxViewModel, private val context: Context, private val prefs: SharedPreferences, private val scope: CoroutineScope) : AccountHost, MultiplayerHost {
@@ -59,9 +60,29 @@ class LauncherPeople(private val vm: ParadoxViewModel, private val context: Cont
 
     fun start() {
         goOnline()
+        expect()
         scope.launch {
             network.state.collect { s -> vm.showSocial(s); hails.update(s.invites) }
         }
+    }
+
+    private val yeses = YesOnce()
+
+    /** A friend said yes to an invite: the game starts by itself, so that both load at the same time. Once for each yes, and only while the player looks at the launcher. */
+    private fun expect() = scope.launch {
+        combine(network.state.map { it.coming }.distinctUntilChanged(), inFront, ::Pair).collect { (all, front) ->
+            if (!front) return@collect
+            yeses.new(all)?.let { scope.launch { goAhead(it) } }
+        }
+    }
+
+    private suspend fun goAhead(i: Invite) {
+        behind(i.game.id)?.let { return say("Update ${it.title} first, so that @${i.from} can join you.") }
+        hails.say(Hailed(i.from, title = "@${i.from} is coming", text = "${i.game.title} starts", now = true))
+        delay(READ_MS)
+        // The game before may still be putting its saves away. One that is only paused stays: nothing that runs is ever closed for this.
+        withTimeoutOrNull(CLOSING_MS) { while (vm.runnerAlive()) delay(250) } ?: return say("Close the game that is open. Then start ${i.game.title}: @${i.from} waits there.")
+        if (inFront.value && network.state.value.isComing(i.from) != null) start(i.game, "")
     }
 
     /** Online only while the launcher is what the player looks at. A game that runs goes online by itself. */
@@ -107,12 +128,12 @@ class LauncherPeople(private val vm: ParadoxViewModel, private val context: Cont
     override fun behind(game: String): Behind? = vm.uiState.value.updates.behind(game)
     /** The window about updates, or the settings when Android can't install that one: they say why. */
     override fun updater(what: Behind): () -> Unit = { if (vm.news(vm.uiState.value).isEmpty()) vm.shell.launcher(SectionId.UPDATES) else vm.shell.news(what.game) }
-    override fun missing(p: Person): String? {
-        val g = vm.uiState.value.allGames.firstOrNull { it.id == p.game?.id && !it.remote }
+    override fun missing(p: Person, game: GameRef?): String? {
+        val g = vm.uiState.value.allGames.firstOrNull { it.id == game?.id && !it.remote }
         return when {
             g == null -> "You don't have this game."
             g.needsDisc || g.needsCopy -> "Add your own copy of the game first."
-            p.build.isNotEmpty() && p.build != NetNames.buildCode(g.build) -> "Not the same version. Update the game on both devices."
+            p.game?.id == g.id && p.build.isNotEmpty() && p.build != NetNames.buildCode(g.build) -> "Not the same version. Update the game on both devices."
             else -> null
         }
     }
@@ -152,7 +173,7 @@ class LauncherPeople(private val vm: ParadoxViewModel, private val context: Cont
     }
 
     /** Somebody sits down at this device. */
-    private fun greet(seat: Int): Unit = hails.say(Hailed(seat = seat, title = "Player ${seat + 1} is in", text = players.plays(seat)?.label.orEmpty()))
+    private fun greet(seat: Int): Unit = hails.say(Hailed(seat = seat, title = "Player ${seat + 1} is in", text = players.plays(seat)?.label.orEmpty(), now = true))
 
     /** The names given to guests, by the seats they get in the game. */
     fun seatNames(): Map<Int, String> = seats.order().mapNotNull { (from, to) -> players.state.value.names[from]?.let { to to it } }.toMap()
@@ -283,6 +304,9 @@ class LauncherPeople(private val vm: ParadoxViewModel, private val context: Cont
     companion object {
         private const val MOST = 64 * 1024
         private const val LEAVE_MS = 20_000L
+        /** Long enough to read who comes. */
+        private const val READ_MS = 1_600L
+        private const val CLOSING_MS = 10_000L
         /** Troubles that another name solves. */
         private val NAMES = listOf(NetTrouble.NAME_TAKEN, NetTrouble.NAME_REFUSED, NetTrouble.NAME_KEPT)
         const val WORK = "net_work"
